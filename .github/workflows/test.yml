@@ -2,9 +2,15 @@
 # ローカル Mac のリソースを使わずにテストを回すための経路 (UI 動作確認の simtunnel と同じ方針)
 name: test
 
+# unit-test は macOS の runner を 5 分以上使うため PR の push では動かさない。次の行の印がある workflow は、
+# auto-merge-pr.sh がマージの前に PR の head で起動して成功を確かめる
+# dispatch-before-merge: paths-ignore=\.md$|^docs/
 on:
-  pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   unit-test:
