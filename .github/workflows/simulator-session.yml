@@ -36,6 +36,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # main の simulator-build-cache.yml が保存した中間成果物を使い、変わったファイルだけをビルドする
+      - name: ビルドキャッシュを復元
+        uses: bannzai/simtunnel/actions/build-cache-restore@e2bcf5492bde278d0def4c5fe317802b74e7ba1d # main 2026-12-09
+        with:
+          path: tmp/DerivedData
+          key-prefix: nikki-dd-Debug
       - name: Simulator 用 Debug ビルド
         # runner には署名用の証明書が無いため署名を省く。Simulator は未署名の .app を実行できる
         run: |
