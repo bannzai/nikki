@@ -10,6 +10,7 @@ on:
     paths:
       - "Nikki/**"
       - "Nikki.xcodeproj/**"
+      - "scripts/build_simulator_app.sh"
       - ".github/workflows/simulator-build-cache.yml"
   workflow_dispatch:
 
@@ -34,21 +35,7 @@ jobs:
           path: tmp/DerivedData
           key-prefix: nikki-dd-Debug
       - name: Simulator 用 Debug ビルド
-        # 保存した成果物がセッションのビルドで使われるよう、xcodebuild の引数を simulator-session.yml の build job と同じにする
-        run: |
-          mkdir -p tmp
-          xcodebuild -project Nikki.xcodeproj -scheme Nikki \
-            -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath tmp/DerivedData \
-            -skipPackagePluginValidation \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            build > tmp/app-build.log 2>&1 || {
-              echo "ビルドに失敗。ログ末尾:" >&2
-              tail -n 150 tmp/app-build.log >&2
-              exit 1
-            }
-          grep -E 'warning:|\*\* BUILD' tmp/app-build.log || true
+        run: scripts/build_simulator_app.sh
       - name: ビルドキャッシュを保存
         uses: bannzai/simtunnel/actions/build-cache-save@e2bcf5492bde278d0def4c5fe317802b74e7ba1d # main 2026-12-09
         with:
