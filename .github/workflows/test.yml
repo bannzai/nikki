@@ -2,9 +2,15 @@
 # ローカル Mac のリソースを使わずにテストを回すための経路 (UI 動作確認の simtunnel と同じ方針)
 name: test
 
+# unit-test は macOS の runner を 5 分以上使うため PR の push では動かさない。次の行の印がある workflow は、
+# auto-merge-pr.sh がマージの前に PR の head で起動して成功を確かめる
+# dispatch-before-merge: paths-ignore=\.md$|^docs/
 on:
-  pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   unit-test:
@@ -48,7 +54,7 @@ jobs:
             grep -E "Test Case .*StoreKitConfigurationTests" tmp/test.log >&2 || true
             exit 1
           fi
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: test-log
