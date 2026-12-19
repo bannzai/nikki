@@ -24,13 +24,12 @@ Nikki は同一コードで iOS と macOS の両方をビルドする。プラ�
 片方のプラットフォームで検証できなかった場合は、未検証であることと理由を PR に明記する
 (実例: コンテキストメニューが iOS の長押しでは動き、macOS の右クリックでは開けなかった https://github.com/bannzai/nikki/pull/43 )。
 
-## シミュレータでの動作確認は simtunnel を使う
+## 動作確認の実行場所
 
-iOS Simulator を使う動作確認・E2E・スクリーンショット撮影は、ローカル Mac の simulator ではなく
-simtunnel (GitHub Actions macOS Runner 上のリモート simulator。起動 workflow: `.github/workflows/simulator-session.yml`) を使う。
-経路の判断と起動・接続の手順は ios-simulator skill の Phase 1 に従う。
-simtunnel が利用できない場合 (Actions 障害・tailnet 未接続等) に限りローカル simulator を代替として使ってよく、
-その場合は理由を PR に明記する。
+ビルド・テスト・Simulator・macOS アプリをどのマシンで動かすかは、このリポジトリでは決めず、ユーザー設定 (`~/.claude/CLAUDE.md` と、verify skill `~/.claude/skills/verify/SKILL.md` の「実行場所の判定」、ios-simulator skill `~/.claude/skills/ios-simulator/SKILL.md` の Phase 1) に従う。下は、このリポジトリに固有の入口だけを書く。
+
+- simtunnel (GitHub Actions macOS Runner 上のリモート iOS Simulator) を使う時: caller workflow は `.github/workflows/simulator-session.yml`。起動・操作・終了の手順と制約は `docs/simtunnel.md`
+- ローカルの iOS Simulator を使う時: ユニットテストは `make test` (sim-boot で worktree 固有の Simulator を起動する)、Simulator 向けビルドは `make ios`
 
 <!-- qa-config begin -->
 ## QA
