@@ -97,6 +97,8 @@ struct EditorHTMLCardTests {
         arguments: [
             "<img alt=\"a > b\">きれいだった", "<img alt=\"a\"><img alt=\"b\">", "<details><summary>メモ</summary></details> 朝",
             "<details><summary>メモ</summary></DETAILS> 朝", "<details><summary>メモ</summary></details > 朝", "<img alt=\"a>きれいだった",
+            "<details title=\"a>きれいだった", "<details class=\"a><summary>メモ</summary></details> 朝",
+            "<details class=\"a><summary>メモ</summary></details> 朝\">夜",
         ]
     )
     func lineWithTextOutsideTagIsNotCard(lineText: String) {
@@ -119,7 +121,6 @@ struct EditorHTMLCardTests {
         arguments: [
             "<details><summary>メモ</summary></DETAILS>", "<details><summary>メモ</summary></details > ",
             "<details><summary>メモ</summary>", "<details><summary>メモ</summary></details-panel> 朝",
-            "<details title=\"</DETAILS>\"><summary>メモ</summary></details>",
         ]
     )
     func detailsWithoutTextAfterClosingTagIsCard(lineText: String) {

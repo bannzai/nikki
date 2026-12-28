@@ -263,8 +263,9 @@ nonisolated extension Block {
     }
 
     /// img・details の行の、タグの外 (img のタグか details の閉じタグより後ろ) に空白以外の文字があるか。
-    /// img のタグが閉じていない行 (引用符の閉じ忘れなど) は、どこまでがタグかを決められないため、あるものとして true を返す。
-    /// 閉じタグの無い details の行は、複数の行に分けて書く普通の形のため false を返す。
+    /// img のタグが閉じていない行と、details の開始タグも閉じタグも閉じていない行 (引用符の閉じ忘れなど) は、
+    /// どこまでがタグかを決められないため、あるものとして true を返す。
+    /// 開始タグが閉じていて閉じタグの無い details の行は、複数の行に分けて書く普通の形のため false を返す。
     static func hasTextOutsideTag(htmlLine: String) -> Bool {
         if hasTag(name: "img", line: htmlLine) {
             if let tagEnd = tagEnd(line: htmlLine, start: htmlLine.startIndex) {
@@ -272,14 +273,10 @@ nonisolated extension Block {
             }
             return true
         }
-        if let closingTagRange = closingTagRange(
-            name: "details",
-            line: htmlLine,
-            start: tagEnd(line: htmlLine, start: htmlLine.startIndex) ?? htmlLine.startIndex
-        ) {
+        if let closingTagRange = closingTagRange(name: "details", line: htmlLine, start: htmlLine.startIndex) {
             return !htmlLine[closingTagRange.upperBound...].allSatisfy(\.isWhitespace)
         }
-        return false
+        return tagEnd(line: htmlLine, start: htmlLine.startIndex) == nil
     }
 
     /// タグ名がちょうど name の開始タグで始まる行かどうか。<details-panel> や <img-card> のような
@@ -324,7 +321,7 @@ nonisolated extension Block {
 
     /// summary の開始タグ (属性付きも許す) と閉じタグに挟まれた要約。summary タグが無ければ nil。
     private static func detailsSummary(line: String) -> String? {
-        guard let summaryStart = line.range(of: "<summary", options: .caseInsensitive),
+        guard let summaryStart = line.range(of: "<summary"),
             let summaryTagEnd = tagEnd(line: line, start: summaryStart.upperBound),
             let summaryClose = closingTagRange(name: "summary", line: line, start: summaryTagEnd)
         else {
