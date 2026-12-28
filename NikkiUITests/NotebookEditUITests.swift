@@ -72,11 +72,20 @@ nonisolated final class NotebookEditUITests: XCTestCase {
 
         // フォーカスやキー配送に失敗したまま最終 assert が偽陽性で通らないよう、空になったことを確認する。
         // 空の TextField の value は空文字ではなくプレースホルダ文字列として現れることがあるため、両方を許容する。
+        // typeText はキーを送り終えた時点で戻り、最後の削除が value に反映される前に読めてしまうため、空になるまで待つ。
         // value が取得できない (nil) 場合は空を確認できていないため、成功として扱わず失敗させる。
-        let nameFieldValue = nameField.value as? String
-        XCTAssertTrue(
-            nameFieldValue == "" || nameFieldValue == "テンプレートの名前",
-            "名前欄が空になること (value: \(nameFieldValue ?? "nil"))"
+        XCTAssertEqual(
+            XCTWaiter.wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "value == %@ OR value == %@", "", "テンプレートの名前"),
+                        object: nameField
+                    )
+                ],
+                timeout: 5
+            ),
+            .completed,
+            "名前欄が空になること (value: \(nameField.value as? String ?? "nil"))"
         )
 
         // iOS はキーボードのキー(次のキーボード等)も app.buttons に並ぶため、リターンで

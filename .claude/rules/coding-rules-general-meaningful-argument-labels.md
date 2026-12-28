@@ -1,3 +1,23 @@
+---
+paths:
+  - "**/*.go"
+  - "**/*.ts"
+  - "**/*.tsx"
+  - "**/*.js"
+  - "**/*.jsx"
+  - "**/*.py"
+  - "**/*.swift"
+  - "**/*.kt"
+  - "**/*.rb"
+  - "**/*.rs"
+  - "**/*.java"
+  - "**/*.c"
+  - "**/*.cpp"
+  - "**/*.h"
+  - "**/*.m"
+  - "**/*.mm"
+  - "**/*.dart"
+---
 # 引数ラベルは実態に即した名前にする
 
 すべてのプログラミング言語で守るルール（Swift の引数ラベル、named arguments を持つ言語全般）。
@@ -8,6 +28,29 @@
 - ラベルには渡す値の実態を表す名詞を使う（`date:` / `template:` / `index:` / `line:` など）
 - 特別な理由なく第一引数のラベルを `_` で省略しない。省略する場合（標準 API のミラー等）は理由をコメントに書く
 
+## 悪い例
+
+```swift
+EditorDateText.caption(for: entry.date)
+startOfMonth(for: date)
+private func start(_ template: JournalTemplate)
+```
+
+```typescript
+function format(v: string) {}
+```
+
+## 良い例
+
+```swift
+editorDateText(date: entry.date)
+startOfMonth(date: date)
+private func start(template: JournalTemplate)
+```
+
+```typescript
+function format(dateText: string) {}
+```
 
 ## 出典
 
