@@ -171,6 +171,35 @@ struct EditorTextViewTests {
         )
     }
 
+    @Test("画像と折りたたみの行はカードになり、カードから HTML の編集に移れる。その行のカードは消える")
+    func cardsAreShownAndEditable() throws {
+        let editing = Editing(markdown: "<img alt=\"夕焼け\">\n<details><summary>メモ</summary></details>\n朝", caretLocation: 58)
+        #expect(editing.coordinator.cardControllers.filter { !$0.view.isHidden }.count == 2)
+        editing.coordinator.startEditing(
+            card: try #require(
+                editorHTMLCards(text: editing.textView.text as NSString, selectedRange: editing.textView.selectedRange).first
+            )
+        )
+        editing.coordinator.textViewDidChangeSelection(editing.textView)
+        #expect(editing.textView.selectedRange == NSRange(location: 15, length: 0))
+        #expect(editing.coordinator.cardControllers.filter { !$0.view.isHidden }.count == 1)
+    }
+
+    @Test("折りたたみの開閉が本文に入る。ロック中は変わらない")
+    func detailsToggleReachesSource() throws {
+        let editing = Editing(markdown: "<details><summary>メモ</summary></details>\n朝", caretLocation: 41)
+        editing.coordinator.toggleDetails(
+            card: try #require(editorHTMLCards(text: editing.textView.text as NSString, selectedRange: editing.textView.selectedRange).first)
+        )
+        #expect(editing.source.markdown == "<details open><summary>メモ</summary></details>\n朝")
+        #expect(editing.textView.selectedRange == NSRange(location: 46, length: 0))
+        editing.textView.isEditable = false
+        editing.coordinator.toggleDetails(
+            card: try #require(editorHTMLCards(text: editing.textView.text as NSString, selectedRange: editing.textView.selectedRange).first)
+        )
+        #expect(editing.source.markdown == "<details open><summary>メモ</summary></details>\n朝")
+    }
+
     @Test("CRLF と CR の入った文字を入れると、LF にそろう")
     func carriageReturnsAreNormalized() {
         let editing = Editing(markdown: "", caretLocation: 0)
@@ -329,6 +358,32 @@ struct EditorTextViewTests {
         )
         coordinator.toggleSelectedLines()
         #expect(markdown == "- [x] 麦茶\n- [ ] さくら")
+    }
+
+    @Test("画像と折りたたみの行はカードになり、行の順に重ならずに並ぶ。折りたたみの開閉は本文に入り、取り消せる")
+    func cardsAreShownAndToggle() throws {
+        var markdown = "<img alt=\"夕焼け\">\n<details><summary>メモ</summary></details>\n朝"
+        let coordinator = EditorTextView.Coordinator(
+            parent: EditorTextView(text: Binding(get: { markdown }, set: { markdown = $0 }), bodyFontSize: 15)
+        )
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.frame = NSRect(x: 0, y: 0, width: 375, height: 600)
+        textView.allowsUndo = true
+        textView.string = markdown
+        textView.delegate = coordinator
+        coordinator.textView = textView
+        textView.setSelectedRange(NSRange(location: (markdown as NSString).length, length: 0))
+        coordinator.restyleAll()
+
+        #expect(coordinator.cardViews.filter { !$0.isHidden }.count == 2)
+        #expect(coordinator.cardViews[0].frame.maxY <= coordinator.cardViews[1].frame.minY)
+        #expect((textView.accessibilityChildren() ?? []).compactMap { $0 as? NSView }.contains(coordinator.cardViews[1]))
+        coordinator.toggleDetails(
+            card: try #require(editorHTMLCards(text: markdown as NSString, selectedRange: textView.selectedRange()).last)
+        )
+        #expect(markdown == "<img alt=\"夕焼け\">\n<details open><summary>メモ</summary></details>\n朝")
+        coordinator.undoManager.undo()
+        #expect(markdown == "<img alt=\"夕焼け\">\n<details><summary>メモ</summary></details>\n朝")
     }
 
     @Test("変換中の文字も本文に入り、変換が確定しても変わらない")

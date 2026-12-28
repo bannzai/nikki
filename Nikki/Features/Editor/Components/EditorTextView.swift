@@ -87,9 +87,10 @@ extension EditorTextView: UIViewRepresentable {
         textView.smartDashesType = .no
         textView.text = text
         textView.onLayoutSizeChange = { [weak coordinator = context.coordinator] in
-            coordinator?.updateCheckboxes()
+            coordinator?.updateOverlays()
         }
         context.coordinator.textView = textView
+        context.coordinator.paperColor = context.environment.paperColor
         context.coordinator.restyleAll()
         textView.onWindowAttach = { [weak coordinator = context.coordinator] in
             coordinator?.startEditingAtEnd()
@@ -121,6 +122,10 @@ extension EditorTextView: UIViewRepresentable {
         if context.coordinator.styledBodyFontSize != bodyFontSize {
             context.coordinator.restyleAll()
         }
+        if context.coordinator.paperColor != context.environment.paperColor {
+            context.coordinator.paperColor = context.environment.paperColor
+            context.coordinator.updateOverlays()
+        }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -141,6 +146,10 @@ extension EditorTextView: UIViewRepresentable {
         var revealedLineRange = NSRange(location: 0, length: 0)
         /// チェックボックスのオーバーレイ。行数の増減に合わせて使い回す。
         var checkboxViews: [EditorCheckboxOverlayView] = []
+        /// img・details のカードのオーバーレイ。行数の増減に合わせて使い回す。
+        var cardControllers: [UIHostingController<EditorHTMLCardView>] = []
+        /// カードの地に使う紙の色。
+        var paperColor: Color = .inkPaper
 
         // parent (representable の値) を後から差し替えるため memberwise ではなくカスタム init にする。
         init(parent: EditorTextView) {
@@ -191,11 +200,11 @@ extension EditorTextView: UIViewRepresentable {
             )
             revealedLineRange = (textView.text as NSString).lineRange(for: clampedSelectedRange())
             updateTypingAttributes()
-            updateCheckboxes()
+            updateOverlays()
         }
 
         /// 本文の長さに収めた選択範囲。装飾の引き直しの途中で選択が本文の外を指す瞬間があっても落ちないようにする。
-        private func clampedSelectedRange() -> NSRange {
+        func clampedSelectedRange() -> NSRange {
             guard let textView else {
                 return NSRange(location: 0, length: 0)
             }
@@ -222,6 +231,47 @@ extension EditorTextView: UIViewRepresentable {
                     bodyFontSize: parent.bodyFontSize,
                     revealsSyntax: true
                 ).lineAttributes
+        }
+
+        /// カードを、カーソルの無い img・details の行の位置へ並べ直す。
+        func updateCards() {
+            guard let textView, let textLayoutManager = textView.textLayoutManager else {
+                return
+            }
+            let cards = editorHTMLCards(text: textView.text as NSString, selectedRange: textView.selectedRange)
+            for (index, card) in cards.enumerated() {
+                if index >= cardControllers.count {
+                    let controller = UIHostingController(rootView: cardView(card: card))
+                    controller.view.backgroundColor = .clear
+                    // 画面の端の余白を避ける位置調整をさせず、行の位置にそのまま置く。
+                    controller.safeAreaRegions = []
+                    cardControllers.append(controller)
+                    textView.addSubview(controller.view)
+                }
+                cardControllers[index].rootView = cardView(card: card)
+                if let view = cardControllers[index].view {
+                    let lineFrame = editorLineFrame(textLayoutManager: textLayoutManager, location: card.lineRange.location)
+                    view.isHidden = lineFrame == nil
+                    view.frame = CGRect(
+                        x: textView.textContainerInset.left,
+                        y: textView.textContainerInset.top + (lineFrame?.minY ?? 0) + editorHTMLCardVerticalSpacing,
+                        width: textView.textContainer.size.width,
+                        height: editorHTMLCardHeight(lineText: card.lineText)
+                    )
+                }
+            }
+            for extraController in cardControllers.dropFirst(cards.count) {
+                extraController.view.isHidden = true
+            }
+        }
+
+        /// card の行の末尾へキャレットを置き、HTML を生で見せて編集できるようにする。自動ロック中は何もしない。
+        func startEditing(card: EditorHTMLCard) {
+            guard let textView, textView.isEditable else {
+                return
+            }
+            textView.becomeFirstResponder()
+            textView.selectedRange = NSRange(location: NSMaxRange(card.lineRange), length: 0)
         }
 
         /// チェックボックスのオーバーレイを、カーソルの無いチェックリスト行の記法の位置へ並べ直す。
@@ -296,6 +346,7 @@ extension EditorTextView: UIViewRepresentable {
                 return
             }
             apply(edit: edit)
+            textView.scrollRangeToVisible(edit.selectedRange)
         }
 
         /// 本文の位置で表した range を、UITextInput の範囲に変換する。本文の外を指す時は nil を返す。
@@ -309,7 +360,7 @@ extension EditorTextView: UIViewRepresentable {
         }
 
         /// 入力支援の置き換えを、取り消しに乗る経路で適用する。自動ロック中は本文を変えない。
-        private func apply(edit: EditorTextEdit) {
+        func apply(edit: EditorTextEdit) {
             guard let textView, textView.isEditable, let textRange = textRange(range: edit.range) else {
                 return
             }
@@ -317,7 +368,6 @@ extension EditorTextView: UIViewRepresentable {
             textView.selectedRange = edit.selectedRange
             parent.text = textView.text
             restyle(range: NSRange(location: edit.range.location, length: (edit.replacement as NSString).length))
-            textView.scrollRangeToVisible(edit.selectedRange)
         }
 
         // MARK: UITextViewDelegate
@@ -340,6 +390,7 @@ extension EditorTextView: UIViewRepresentable {
                 let edit = editorReturnEdit(text: textView.text as NSString, selectedRange: range)
             {
                 apply(edit: edit)
+                textView.scrollRangeToVisible(edit.selectedRange)
                 return false
             }
             editedRange = NSRange(location: range.location, length: (replacement as NSString).length)
@@ -499,9 +550,10 @@ extension EditorTextView: NSViewRepresentable {
         textView.textContainer?.widthTracksTextView = true
         textView.string = text
         textView.onLayoutSizeChange = { [weak coordinator = context.coordinator] in
-            coordinator?.updateCheckboxes()
+            coordinator?.updateOverlays()
         }
         context.coordinator.textView = textView
+        context.coordinator.paperColor = context.environment.paperColor
         context.coordinator.restyleAll()
 
         let scrollView = NSScrollView()
@@ -510,7 +562,7 @@ extension EditorTextView: NSViewRepresentable {
         scrollView.drawsBackground = false
         textView.onWindowAttach = { [weak coordinator = context.coordinator] in
             coordinator?.startEditingAtEnd()
-            coordinator?.updateCheckboxes()
+            coordinator?.updateOverlays()
         }
         textView.onChecklistToggle = { [weak coordinator = context.coordinator] in
             coordinator?.toggleSelectedLines()
@@ -542,6 +594,10 @@ extension EditorTextView: NSViewRepresentable {
         if context.coordinator.styledBodyFontSize != bodyFontSize {
             context.coordinator.restyleAll()
         }
+        if context.coordinator.paperColor != context.environment.paperColor {
+            context.coordinator.paperColor = context.environment.paperColor
+            context.coordinator.updateOverlays()
+        }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -565,6 +621,10 @@ extension EditorTextView: NSViewRepresentable {
         var revealedLineRange = NSRange(location: 0, length: 0)
         /// チェックボックスのオーバーレイ。行数の増減に合わせて使い回す。
         var checkboxViews: [EditorCheckboxOverlayView] = []
+        /// img・details のカードのオーバーレイ。行数の増減に合わせて使い回す。
+        var cardViews: [NSHostingView<EditorHTMLCardView>] = []
+        /// カードの地に使う紙の色。
+        var paperColor: Color = .inkPaper
 
         // parent (representable の値) を後から差し替えるため memberwise ではなくカスタム init にする。
         init(parent: EditorTextView) {
@@ -612,11 +672,11 @@ extension EditorTextView: NSViewRepresentable {
             )
             revealedLineRange = (textView.string as NSString).lineRange(for: clampedSelectedRange())
             updateTypingAttributes()
-            updateCheckboxes()
+            updateOverlays()
         }
 
         /// 本文の長さに収めた選択範囲。装飾の引き直しの途中で選択が本文の外を指す瞬間があっても落ちないようにする。
-        private func clampedSelectedRange() -> NSRange {
+        func clampedSelectedRange() -> NSRange {
             guard let textView else {
                 return NSRange(location: 0, length: 0)
             }
@@ -643,6 +703,44 @@ extension EditorTextView: NSViewRepresentable {
                     bodyFontSize: parent.bodyFontSize,
                     revealsSyntax: true
                 ).lineAttributes
+        }
+
+        /// カードを、カーソルの無い img・details の行の位置へ並べ直す。
+        func updateCards() {
+            guard let textView, let textLayoutManager = textView.textLayoutManager else {
+                return
+            }
+            let cards = editorHTMLCards(text: textView.string as NSString, selectedRange: textView.selectedRange())
+            for (index, card) in cards.enumerated() {
+                if index >= cardViews.count {
+                    let view = NSHostingView(rootView: cardView(card: card))
+                    // 大きさは行の幅と高さで決めるため、中身の大きさから決めさせない。
+                    view.sizingOptions = []
+                    cardViews.append(view)
+                    textView.addSubview(view)
+                }
+                cardViews[index].rootView = cardView(card: card)
+                let lineFrame = editorLineFrame(textLayoutManager: textLayoutManager, location: card.lineRange.location)
+                cardViews[index].isHidden = lineFrame == nil
+                cardViews[index].frame = CGRect(
+                    x: textView.textContainerOrigin.x,
+                    y: textView.textContainerOrigin.y + (lineFrame?.minY ?? 0) + editorHTMLCardVerticalSpacing,
+                    width: textLayoutManager.textContainer?.size.width ?? 0,
+                    height: editorHTMLCardHeight(lineText: card.lineText)
+                )
+            }
+            for extraView in cardViews.dropFirst(cards.count) {
+                extraView.isHidden = true
+            }
+        }
+
+        /// card の行の末尾へキャレットを置き、HTML を生で見せて編集できるようにする。自動ロック中は何もしない。
+        func startEditing(card: EditorHTMLCard) {
+            guard let textView, textView.isEditable else {
+                return
+            }
+            textView.window?.makeFirstResponder(textView)
+            textView.setSelectedRange(NSRange(location: NSMaxRange(card.lineRange), length: 0))
         }
 
         /// チェックボックスのオーバーレイを、カーソルの無いチェックリスト行の記法の位置へ並べ直す。
@@ -724,17 +822,17 @@ extension EditorTextView: NSViewRepresentable {
                 return
             }
             apply(edit: edit)
+            textView.scrollRangeToVisible(edit.selectedRange)
         }
 
         /// 入力支援の置き換えを、取り消しに乗る経路で適用する。自動ロック中は shouldChangeText が false を返し、本文を変えない。
-        private func apply(edit: EditorTextEdit) {
+        func apply(edit: EditorTextEdit) {
             guard let textView, textView.shouldChangeText(in: edit.range, replacementString: edit.replacement) else {
                 return
             }
             textView.textStorage?.replaceCharacters(in: edit.range, with: edit.replacement)
             textView.didChangeText()
             textView.setSelectedRange(edit.selectedRange)
-            textView.scrollRangeToVisible(edit.selectedRange)
         }
 
         // MARK: NSTextViewDelegate
@@ -758,6 +856,7 @@ extension EditorTextView: NSViewRepresentable {
                 let edit = editorReturnEdit(text: textView.string as NSString, selectedRange: affectedCharRange)
             {
                 apply(edit: edit)
+                textView.scrollRangeToVisible(edit.selectedRange)
                 return false
             }
             editedRange = NSRange(location: affectedCharRange.location, length: ((replacementString ?? "") as NSString).length)
@@ -849,11 +948,11 @@ final class EditorNSTextView: NSTextView {
         }
     }
 
-    /// 標準の子要素に、表示中のチェックボックスを足して返す。NSTextView は重ねたビューを子要素に含めず
-    /// (macOS 26.6 で実測)、足さないと VoiceOver からチェックボックスに届かない。
+    /// 標準の子要素に、表示中のチェックボックスとカードを足して返す。NSTextView は重ねたビューを子要素に含めず
+    /// (macOS 26.6 で実測)、足さないと VoiceOver から届かない。
     override func accessibilityChildren() -> [Any]? {
         (super.accessibilityChildren() ?? [])
-            + subviews.filter { $0 is EditorCheckboxOverlayView && !$0.isHidden }
+            + subviews.filter { ($0 is EditorCheckboxOverlayView || $0 is NSHostingView<EditorHTMLCardView>) && !$0.isHidden }
     }
 
     /// 選択範囲のコピー・切り取り・ドラッグで書き出す形式。記法を隠すための装飾 (透明な文字など) を
@@ -946,3 +1045,33 @@ final class EditorCheckboxOverlayView: NSView {
 }
 
 #endif
+
+// チェックボックスとカードの扱いのうち、iOS と macOS で同じもの。
+extension EditorTextView.Coordinator {
+    /// 本文に重ねるチェックボックスとカードを、今の本文と選択に合わせて並べ直す。
+    func updateOverlays() {
+        updateCheckboxes()
+        updateCards()
+    }
+
+    /// card の表示。操作は、本文を変えてから並べ直す処理につなぐ。
+    private func cardView(card: EditorHTMLCard) -> EditorHTMLCardView {
+        EditorHTMLCardView(
+            lineText: card.lineText,
+            paperColor: paperColor,
+            onToggle: { [weak self] in
+                self?.toggleDetails(card: card)
+            },
+            onEdit: { [weak self] in
+                self?.startEditing(card: card)
+            }
+        )
+    }
+
+    /// details の開閉を切り替える。
+    func toggleDetails(card: EditorHTMLCard) {
+        if let edit = editorDetailsToggleEdit(card: card, selectedRange: clampedSelectedRange()) {
+            apply(edit: edit)
+        }
+    }
+}

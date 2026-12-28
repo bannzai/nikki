@@ -25,7 +25,7 @@ enum EditorLineStyle: Equatable {
     /// チェックリスト行。syntaxRange は行内の「- [ ] 」の範囲で、カーソルの無い行では
     /// 文字を隠してチェックボックスを重ねて描画する。
     case checklistItem(done: Bool, syntaxRange: NSRange)
-    /// img・details の行。attachment 表示を復元するまでの一時後退として、生の行を等幅書体で見せる。
+    /// img・details の行。カーソルのある行では生の HTML を等幅書体で見せ、離れた行では隠してカードを重ねて表示する。
     case html
     /// 通常の段落行。
     case paragraph
@@ -152,9 +152,23 @@ func editorLineAttributes(
                 : [.foregroundColor: EditorTextColor.clear, .strikethroughStyle: 0, .kern: syntaxKern]
         )
     case .html:
+        if !revealsSyntax {
+            // 文字は残したまま、透明かつ極小フォントにして折り返さないようにし、カードの高さを行に持たせる。
+            paragraphStyle.minimumLineHeight = editorHTMLCardLineHeight(lineText: lineText)
+            paragraphStyle.maximumLineHeight = paragraphStyle.minimumLineHeight
+            return EditorLineAttributes(
+                lineAttributes: [
+                    .font: editorFont(weight: .regular, size: 0.1),
+                    .foregroundColor: EditorTextColor.clear,
+                    .paragraphStyle: paragraphStyle,
+                ],
+                syntaxRange: nil,
+                syntaxAttributes: nil
+            )
+        }
         return EditorLineAttributes(
             lineAttributes: [
-                // attachment 表示を復元するまでの一時後退。生の HTML だとわかるよう等幅書体にする
+                // 生の HTML だとわかるよう等幅書体にする
                 // (大きさは読み合わせやすいよう本文に合わせる)。
                 .font: EditorTextFont.monospacedSystemFont(ofSize: bodyFontSize, weight: .regular),
                 .foregroundColor: inkColor,
