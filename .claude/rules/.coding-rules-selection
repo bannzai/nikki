@@ -1,0 +1,19 @@
+# 配布元 (~/.claude/rules) の規約のうち、このリポジトリに適用するもの。先頭の ! は適用しない
+coding-rules-general-acronym-uppercase.md
+coding-rules-general-assets-license.md
+coding-rules-general-default-value-rationale.md
+coding-rules-general-document-definitions.md
+coding-rules-general-meaningful-argument-labels.md
+coding-rules-general-naming-with-parent-context.md
+coding-rules-general-no-default-for-external-source-of-truth.md
+coding-rules-general-no-intermediate-representations.md
+coding-rules-general-no-intermediate-variables.md
+coding-rules-general-prefer-functions-over-classes.md
+coding-rules-general-single-source-info.md
+coding-rules-general-store-required-values-directly.md
+coding-rules-general-verify-value-ownership.md
+coding-rules-github-actions-pin-to-sha.md
+!coding-rules-godot-gdscript-and-project-layout.md  # Godot を使わない
+coding-rules-list-entry-both-side-tests.md
+!coding-rules-supabase-sql-function-privileges.md  # Supabase を使わない
+coding-rules-swift-memberwise-initializer.md
