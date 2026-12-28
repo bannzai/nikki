@@ -15,12 +15,13 @@ private typealias EditorCopyFont = UIFont
 private typealias EditorCopyFont = NSFont
 #endif
 
-/// ブロック列を markdown のプレーンテキストとリッチテキストの2表現でペーストボードへ書き込む。
+/// 編集中の本文全体を、markdown のプレーンテキストとリッチテキストの2表現でペーストボードへ書き込む。
+/// どちらにも、日記へ保存する時と同じく、書き終えていない空のブロックは含めない。
 /// markdown を扱えるペースト先には「## 」「- [ ] 」の記法付きテキストとして、リッチテキストを
 /// 扱えるペースト先には見出しサイズ・チェックボックスが反映された形で貼れるようにする(issue #100)。
-func editorCopyBlocksToPasteboard(blocks: [Block]) {
-    let markdown = Block.markdown(blocks: blocks)
-    let attributed = editorCopyAttributedString(blocks: blocks)
+func editorCopyDraftToPasteboard(draftMarkdown: String) {
+    let markdown = editorBodyMarkdown(draftMarkdown: draftMarkdown)
+    let attributed = editorCopyAttributedString(blocks: Block.blocks(fromMarkdown: markdown))
     let rtfData = try? attributed.data(
         from: NSRange(location: 0, length: attributed.length),
         documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]

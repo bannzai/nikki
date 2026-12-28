@@ -175,6 +175,13 @@ struct EditorTextViewTests {
         #expect(toggleCount == 1)
     }
 
+    @Test("すべてコピーは、改行と空行を書いたとおりに残し、記法だけの行を含めない")
+    func copyKeepsLineBreaks() {
+        editorCopyDraftToPasteboard(draftMarkdown: "# 朝\n昼\n\n\n夜\n- [ ] \n\n")
+        #expect(UIPasteboard.general.string == "# 朝\n昼\n\n\n夜")
+        #expect(UIPasteboard.general.contains(pasteboardTypes: ["public.rtf"]))
+    }
+
     @Test("長い本文でも、1文字の入力で装飾の引き直しが入力を待たせない")
     func typingInLongEntryStaysResponsive() {
         let editing = Editing(

@@ -17,13 +17,6 @@ struct EditorTextView {
     let bodyFontSize: CGFloat
 }
 
-/// 本文全体をコピーするメニュー項目の動作。テキストビューの編集メニュー (iOS) と
-/// 右クリックメニュー (macOS) から使う。
-private func editorCopyAll(markdown: String) {
-    // 書き終えていない空のブロックは、日記への書き戻し (withoutEmptyText) と同様にコピーへ含めない。
-    editorCopyBlocksToPasteboard(blocks: Block.blocks(fromMarkdown: markdown).withoutEmptyText)
-}
-
 /// テキストビューの端から本文までの余白。書きはじめの案内を本文の1行目に重ねる EditorPage からも使う。
 let editorTextInset = CGSize(width: 28, height: 10)
 
@@ -322,7 +315,7 @@ extension EditorTextView: UIViewRepresentable {
             UIMenu(
                 children: suggestedActions + [
                     UIAction(title: String(localized: "Copy All"), image: UIImage(systemName: InkIcons.copyAll)) { _ in
-                        editorCopyAll(markdown: textView.text)
+                        editorCopyDraftToPasteboard(draftMarkdown: textView.text)
                     }
                 ]
             )
@@ -700,7 +693,7 @@ final class EditorNSTextView: NSTextView {
 
     /// 右クリックメニューの「すべてコピー」。本文全体を markdown とリッチテキストの2表現でコピーする。
     @objc private func copyAllFromMenu(_ sender: NSMenuItem) {
-        editorCopyAll(markdown: string)
+        editorCopyDraftToPasteboard(draftMarkdown: string)
     }
 }
 
