@@ -212,6 +212,31 @@ struct EditorTextViewTests {
         window.isHidden = true
     }
 
+    @Test("長い本文を下端から上へスクロールしても、見えているチェックリスト行のチェックボックスが出る")
+    func checkboxesAppearWhileScrollingUp() {
+        let editing = Editing(
+            markdown: (0..<100).map { "段落 \($0)\n- [ ] 項目 \($0)\n<img alt=\"写真 \($0)\">\n" }.joined(),
+            caretLocation: 0
+        )
+        editing.textView.onLayout = { editing.coordinator.placeOverlays() }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
+        window.rootViewController = UIViewController()
+        window.rootViewController?.view.addSubview(editing.textView)
+        window.isHidden = false
+        editing.textView.layoutIfNeeded()
+        editing.textView.scrollRangeToVisible(NSRange(location: (editing.textView.text as NSString).length, length: 0))
+        editing.textView.layoutIfNeeded()
+        for _ in 0..<20 {
+            editing.textView.contentOffset.y -= 300
+            editing.textView.layoutIfNeeded()
+            // 1 組 (段落・項目・画像) の高さは 250 に満たないため、600 の高さには必ず 1 つ以上の項目が見える。
+            #expect(
+                editing.coordinator.checkboxViews.contains { !$0.isHidden && $0.frame.intersects(editing.textView.bounds) }
+            )
+        }
+        window.isHidden = true
+    }
+
     @Test("折りたたみの開閉が本文に入る。ロック中は変わらない")
     func detailsToggleReachesSource() throws {
         let editing = Editing(markdown: "<details><summary>メモ</summary></details>\n朝", caretLocation: 41)

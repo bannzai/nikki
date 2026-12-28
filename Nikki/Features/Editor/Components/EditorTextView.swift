@@ -263,6 +263,11 @@ extension EditorTextView: UIViewRepresentable {
             guard let textView, let textLayoutManager = textView.textLayoutManager else {
                 return
             }
+            // 見えている行の配置を先に確定させる。確定させないと、長い本文を上へスクロールした時に
+            // チェックボックスが出なかった (iOS 26.5 で実測)。
+            textLayoutManager.ensureLayout(
+                for: textView.bounds.offsetBy(dx: -textView.textContainerInset.left, dy: -textView.textContainerInset.top)
+            )
             for (index, view) in checkboxViews.enumerated() {
                 if index < boxes.count,
                     editorLineFrame(textLayoutManager: textLayoutManager, location: boxes[index].syntaxRange.location) != nil,
