@@ -13,7 +13,7 @@ struct EditorTextEdit: Equatable {
 
 /// チェックリスト行で Return を押した時の置き換え。本文のある項目では次の行に未完了の項目を続け、
 /// 空の項目では記法を消してリストを終える (Obsidian と同じ)。チェックリスト行でない時と、
-/// キャレットが記法より前にある時は nil を返し、普通の改行に任せる。
+/// キャレットが記法の中か前にある時は nil を返し、普通の改行に任せる。
 /// - Parameter selectedRange: 改行で置き換わる範囲 (キャレットだけなら長さ 0)。
 func editorReturnEdit(text: NSString, selectedRange: NSRange) -> EditorTextEdit? {
     let contentRange = editorLineContentRange(
