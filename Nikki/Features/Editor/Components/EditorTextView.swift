@@ -674,6 +674,13 @@ final class EditorNSTextView: NSTextView {
         }
     }
 
+    /// 標準の子要素に、表示中のチェックボックスを足して返す。NSTextView は重ねたビューを子要素に含めず
+    /// (macOS 26.6 で実測)、足さないと VoiceOver からチェックボックスに届かない。
+    override func accessibilityChildren() -> [Any]? {
+        (super.accessibilityChildren() ?? [])
+            + subviews.filter { $0 is EditorCheckboxOverlayView && !$0.isHidden }
+    }
+
     override func paste(_ sender: Any?) {
         // 「すべてコピー」はプレーンテキスト (markdown) とリッチテキストの2表現を書き込む。
         // isRichText の NSTextView は RTF を選ぶが、RTF は記法を落とした表示用の文字列のため、

@@ -156,7 +156,7 @@ struct EditorTextViewTests {
         #expect(editing.coordinator.checkboxViews.count == 2)
         editing.textView.text = "朝"
         editing.coordinator.restyleAll()
-        #expect(editing.coordinator.checkboxViews.allSatisfy(\.isHidden))
+        #expect(editing.coordinator.checkboxViews.allSatisfy { $0.isHidden })
     }
 
     @Test("チェックボックスは、項目名と完了の状態を読み上げに渡し、読み上げからも押せる")
@@ -190,6 +190,35 @@ struct EditorTextViewTests {
         #expect(editing.source.markdown.hasPrefix(String(repeating: "あ", count: 10)))
         // 1文字あたり 100 ミリ秒 (押した直後と感じられる応答の目安) を上限にする。
         #expect(duration / 10 < .milliseconds(100))
+    }
+}
+#elseif canImport(AppKit)
+import AppKit
+
+/// macOS のテキストビューが、重ねたチェックボックスを読み上げの要素として公開することを検証する。
+@MainActor
+struct EditorTextViewTests {
+    @Test("表示中のチェックボックスだけが、項目名と完了の状態を持つ子要素になり、読み上げからも押せる")
+    func visibleCheckboxesAreAccessibilityChildren() throws {
+        let textView = EditorNSTextView(frame: NSRect(x: 0, y: 0, width: 375, height: 600))
+        let checkbox = EditorCheckboxOverlayView()
+        checkbox.itemText = "麦茶"
+        checkbox.done = true
+        var toggleCount = 0
+        checkbox.onToggle = { toggleCount += 1 }
+        textView.addSubview(checkbox)
+        let hiddenCheckbox = EditorCheckboxOverlayView()
+        hiddenCheckbox.isHidden = true
+        textView.addSubview(hiddenCheckbox)
+
+        let children = (textView.accessibilityChildren() ?? []).compactMap { $0 as? EditorCheckboxOverlayView }
+        #expect(children == [checkbox])
+        let child = try #require(children.first)
+        #expect(child.accessibilityRole() == .checkBox)
+        #expect(child.accessibilityLabel() == "麦茶")
+        #expect(child.accessibilityValue() as? Int == 1)
+        #expect(child.accessibilityPerformPress())
+        #expect(toggleCount == 1)
     }
 }
 #endif
