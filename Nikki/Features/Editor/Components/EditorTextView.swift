@@ -94,6 +94,9 @@ extension EditorTextView: UIViewRepresentable {
         textView.onWindowAttach = { [weak coordinator = context.coordinator] in
             coordinator?.startEditingAtEnd()
         }
+        textView.onChecklistToggle = { [weak coordinator = context.coordinator] in
+            coordinator?.toggleSelectedLines()
+        }
         return textView
     }
 
@@ -285,6 +288,38 @@ extension EditorTextView: UIViewRepresentable {
             restyle(range: stateRange)
         }
 
+        /// 選択している行のチェックボックスを切り替える (⌘Return・⌘L)。変換中は確定前の文字を壊さないよう何もしない。
+        func toggleSelectedLines() {
+            guard let textView, textView.markedTextRange == nil,
+                let edit = editorChecklistToggleEdit(text: textView.text as NSString, selectedRange: clampedSelectedRange())
+            else {
+                return
+            }
+            apply(edit: edit)
+        }
+
+        /// 本文の位置で表した range を、UITextInput の範囲に変換する。本文の外を指す時は nil を返す。
+        private func textRange(range: NSRange) -> UITextRange? {
+            guard let textView else {
+                return nil
+            }
+            return textView.position(from: textView.beginningOfDocument, offset: range.location).flatMap { start in
+                textView.position(from: start, offset: range.length).flatMap { textView.textRange(from: start, to: $0) }
+            }
+        }
+
+        /// 入力支援の置き換えを、取り消しに乗る経路で適用する。自動ロック中は本文を変えない。
+        private func apply(edit: EditorTextEdit) {
+            guard let textView, textView.isEditable, let textRange = textRange(range: edit.range) else {
+                return
+            }
+            textView.replace(textRange, withText: edit.replacement)
+            textView.selectedRange = edit.selectedRange
+            parent.text = textView.text
+            restyle(range: NSRange(location: edit.range.location, length: (edit.replacement as NSString).length))
+            textView.scrollRangeToVisible(edit.selectedRange)
+        }
+
         // MARK: UITextViewDelegate
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText replacement: String) -> Bool {
@@ -299,6 +334,12 @@ extension EditorTextView: UIViewRepresentable {
                     parent.text = textView.text
                     restyle(range: NSRange(location: range.location, length: (normalized as NSString).length))
                 }
+                return false
+            }
+            if replacement == "\n", textView.markedTextRange == nil,
+                let edit = editorReturnEdit(text: textView.text as NSString, selectedRange: range)
+            {
+                apply(edit: edit)
                 return false
             }
             editedRange = NSRange(location: range.location, length: (replacement as NSString).length)
@@ -342,8 +383,30 @@ final class EditorUITextView: UITextView {
     var onLayoutSizeChange: (() -> Void)?
     /// 画面を開いた時と、テンプレート一覧から戻った時に、window に付いた後で呼ばれる。
     var onWindowAttach: (() -> Void)?
+    /// ハードウェアキーボードの ⌘Return・⌘L が押された時に呼ばれる。
+    var onChecklistToggle: (() -> Void)?
     /// 前回レイアウト時の大きさ。スクロール (bounds の origin だけの変化) と区別する。
     private var layoutedSize: CGSize = .zero
+
+    /// 標準のショートカットに、選択している行のチェックボックスの切り替えを足して返す。
+    override var keyCommands: [UIKeyCommand]? {
+        (super.keyCommands ?? [])
+            + ["\r", "l"].map { input in
+                let command = UIKeyCommand(
+                    title: String(localized: "Toggle Checkbox"),
+                    action: #selector(toggleChecklist),
+                    input: input,
+                    modifierFlags: .command
+                )
+                command.wantsPriorityOverSystemBehavior = true
+                return command
+            }
+    }
+
+    /// ⌘Return・⌘L のショートカット。
+    @objc private func toggleChecklist() {
+        onChecklistToggle?()
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -448,6 +511,9 @@ extension EditorTextView: NSViewRepresentable {
         textView.onWindowAttach = { [weak coordinator = context.coordinator] in
             coordinator?.startEditingAtEnd()
             coordinator?.updateCheckboxes()
+        }
+        textView.onChecklistToggle = { [weak coordinator = context.coordinator] in
+            coordinator?.toggleSelectedLines()
         }
         return scrollView
     }
@@ -650,6 +716,27 @@ extension EditorTextView: NSViewRepresentable {
             }
         }
 
+        /// 選択している行のチェックボックスを切り替える (⌘Return・⌘L)。変換中は確定前の文字を壊さないよう何もしない。
+        func toggleSelectedLines() {
+            guard let textView, !textView.hasMarkedText(),
+                let edit = editorChecklistToggleEdit(text: textView.string as NSString, selectedRange: clampedSelectedRange())
+            else {
+                return
+            }
+            apply(edit: edit)
+        }
+
+        /// 入力支援の置き換えを、取り消しに乗る経路で適用する。自動ロック中は shouldChangeText が false を返し、本文を変えない。
+        private func apply(edit: EditorTextEdit) {
+            guard let textView, textView.shouldChangeText(in: edit.range, replacementString: edit.replacement) else {
+                return
+            }
+            textView.textStorage?.replaceCharacters(in: edit.range, with: edit.replacement)
+            textView.didChangeText()
+            textView.setSelectedRange(edit.selectedRange)
+            textView.scrollRangeToVisible(edit.selectedRange)
+        }
+
         // MARK: NSTextViewDelegate
 
         /// テキストビューの編集を記録する履歴として、Coordinator が持つ undoManager を返す。
@@ -665,6 +752,12 @@ extension EditorTextView: NSViewRepresentable {
                     textView.textStorage?.replaceCharacters(in: affectedCharRange, with: normalized)
                     textView.didChangeText()
                 }
+                return false
+            }
+            if replacementString == "\n", !textView.hasMarkedText(),
+                let edit = editorReturnEdit(text: textView.string as NSString, selectedRange: affectedCharRange)
+            {
+                apply(edit: edit)
                 return false
             }
             editedRange = NSRange(location: affectedCharRange.location, length: ((replacementString ?? "") as NSString).length)
@@ -703,8 +796,23 @@ final class EditorNSTextView: NSTextView {
     /// 画面を開いた時と、テンプレート一覧から戻った時に、window に付いた後で呼ばれる。
     /// 一覧を開いている間に本文や幅が変わることがあるため、チェックボックスの並べ直しにも使う。
     var onWindowAttach: (() -> Void)?
+    /// ⌘Return・⌘L が押された時に呼ばれる。
+    var onChecklistToggle: (() -> Void)?
     /// 前回レイアウト時の大きさ。大きさが変わった時だけ通知するための目印。
     private var layoutedSize: CGSize = .zero
+
+    /// フォーカスがある時の ⌘Return・⌘L で、選択している行のチェックボックスを切り替える。
+    /// かな入力でも ⌘L と判定できるよう、⌘ を押した時に入る文字で見分ける。
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder === self,
+            event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+            let characters = event.characters(byApplyingModifiers: .command), ["\r", "\u{3}", "l"].contains(characters)
+        {
+            onChecklistToggle?()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     override func layout() {
         super.layout()

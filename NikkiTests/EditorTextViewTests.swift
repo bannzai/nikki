@@ -123,6 +123,54 @@ struct EditorTextViewTests {
         #expect(editing.source.markdown == "- [x] 麦茶\n朝")
     }
 
+    @Test("チェックリスト行の Return は次の項目を続け、空の項目の Return は記法を消す")
+    func returnContinuesAndEndsChecklist() {
+        let editing = Editing(markdown: "- [x] 麦茶", caretLocation: 8)
+        #expect(
+            !editing.coordinator.textView(
+                editing.textView,
+                shouldChangeTextIn: NSRange(location: 8, length: 0),
+                replacementText: "\n"
+            )
+        )
+        #expect(editing.source.markdown == "- [x] 麦茶\n- [ ] ")
+        #expect(editing.textView.selectedRange == NSRange(location: 15, length: 0))
+        #expect(
+            !editing.coordinator.textView(
+                editing.textView,
+                shouldChangeTextIn: NSRange(location: 15, length: 0),
+                replacementText: "\n"
+            )
+        )
+        #expect(editing.source.markdown == "- [x] 麦茶\n")
+        #expect(editing.textView.selectedRange == NSRange(location: 9, length: 0))
+    }
+
+    @Test("ショートカットでキャレットの行のチェックボックスが切り替わる。ロック中は変わらない")
+    func toggleSelectedLinesChangesCaretLine() {
+        let editing = Editing(markdown: "朝\n昼", caretLocation: 3)
+        editing.coordinator.toggleSelectedLines()
+        #expect(editing.source.markdown == "朝\n- [ ] 昼")
+        #expect(editing.textView.selectedRange == NSRange(location: 9, length: 0))
+        editing.coordinator.toggleSelectedLines()
+        #expect(editing.source.markdown == "朝\n- [x] 昼")
+        editing.textView.isEditable = false
+        editing.coordinator.toggleSelectedLines()
+        #expect(editing.source.markdown == "朝\n- [x] 昼")
+    }
+
+    @Test("⌘Return と ⌘L のショートカットを持つ")
+    func shortcutsAreRegistered() {
+        #expect(
+            Set(
+                (EditorUITextView(usingTextLayoutManager: true).keyCommands ?? [])
+                    .filter { $0.modifierFlags == .command }
+                    .compactMap(\.input)
+            )
+            .isSuperset(of: ["\r", "l"])
+        )
+    }
+
     @Test("CRLF と CR の入った文字を入れると、LF にそろう")
     func carriageReturnsAreNormalized() {
         let editing = Editing(markdown: "", caretLocation: 0)
@@ -248,6 +296,39 @@ struct EditorTextViewTests {
         textView.isEditable = false
         coordinator.toggleChecklistItem(syntaxRange: NSRange(location: 0, length: 6))
         #expect(markdown == "- [x] 麦茶\n朝\n昼\n夜")
+    }
+
+    @Test("Return での継続とリストの終わり、ショートカットの切り替えが本文に入る。変換中とロック中は切り替わらない")
+    func checklistInputReachesSource() {
+        var markdown = "- [x] 麦茶"
+        let coordinator = EditorTextView.Coordinator(
+            parent: EditorTextView(text: Binding(get: { markdown }, set: { markdown = $0 }), bodyFontSize: 15)
+        )
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.string = markdown
+        textView.delegate = coordinator
+        coordinator.textView = textView
+
+        textView.setSelectedRange(NSRange(location: 8, length: 0))
+        textView.insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(markdown == "- [x] 麦茶\n- [ ] ")
+        #expect(textView.selectedRange() == NSRange(location: 15, length: 0))
+        textView.insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(markdown == "- [x] 麦茶\n")
+
+        coordinator.toggleSelectedLines()
+        #expect(markdown == "- [x] 麦茶\n- [ ] ")
+        textView.isEditable = false
+        coordinator.toggleSelectedLines()
+        #expect(markdown == "- [x] 麦茶\n- [ ] ")
+        textView.isEditable = true
+        textView.setMarkedText(
+            "さくら",
+            selectedRange: NSRange(location: 3, length: 0),
+            replacementRange: NSRange(location: 15, length: 0)
+        )
+        coordinator.toggleSelectedLines()
+        #expect(markdown == "- [x] 麦茶\n- [ ] さくら")
     }
 
     @Test("変換中の文字も本文に入り、変換が確定しても変わらない")

@@ -75,6 +75,16 @@ func editorHeadingTextFont(level: Int) -> EditorTextFont {
     }
 }
 
+/// チェックリストの記法の文字間に足す幅。完了と未完了で記法の幅が違い (「x」と空白の差)、
+/// 項目の本文の始まる位置がずれるため、狭い方を広い方にそろえる。
+func editorChecklistSyntaxKern(done: Bool, bodyFontSize: CGFloat) -> CGFloat {
+    let attributes: [NSAttributedString.Key: Any] = [.font: editorFont(weight: .regular, size: bodyFontSize)]
+    let checkedWidth = (Block.checkedPrefix as NSString).size(withAttributes: attributes).width
+    let uncheckedWidth = (Block.uncheckedPrefix as NSString).size(withAttributes: attributes).width
+    return max(0, done ? uncheckedWidth - checkedWidth : checkedWidth - uncheckedWidth)
+        / CGFloat(Block.uncheckedPrefix.utf16.count)
+}
+
 /// 1行に適用する属性のまとまり。範囲は行内ではなくドキュメント全体の位置で持ち、
 /// EditorTextView がそのまま NSTextStorage へ適用できるようにする。
 struct EditorLineAttributes {
@@ -131,14 +141,15 @@ func editorLineAttributes(
             lineAttributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
             lineAttributes[.strikethroughColor] = tertiaryColor
         }
+        let syntaxKern = editorChecklistSyntaxKern(done: done, bodyFontSize: bodyFontSize)
         return EditorLineAttributes(
             lineAttributes: lineAttributes,
             syntaxRange: NSRange(location: lineRange.location + syntaxRange.location, length: syntaxRange.length),
             syntaxAttributes: revealsSyntax
-                ? [.foregroundColor: tertiaryColor, .strikethroughStyle: 0]
+                ? [.foregroundColor: tertiaryColor, .strikethroughStyle: 0, .kern: syntaxKern]
                 // カーソルの無い行では記法の文字を透明にする。フォントはそのまま保って記法ぶんの幅を
                 // 確保し、その位置にチェックボックスを重ねて描画する (EditorTextView 側)。
-                : [.foregroundColor: EditorTextColor.clear, .strikethroughStyle: 0]
+                : [.foregroundColor: EditorTextColor.clear, .strikethroughStyle: 0, .kern: syntaxKern]
         )
     case .html:
         return EditorLineAttributes(
