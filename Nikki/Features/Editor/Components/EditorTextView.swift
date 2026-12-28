@@ -196,7 +196,7 @@ extension EditorTextView: UIViewRepresentable {
             restyle(range: NSRange(location: 0, length: (textView.text as NSString).length))
         }
 
-        /// range を含む行の装飾を引き直し、カーソル行の記録・チェックボックスとカード・入力属性も追随させる。
+        /// range を含む段落の装飾を引き直し、カーソル行の記録・チェックボックスとカード・入力属性も追随させる。
         private func restyle(range: NSRange) {
             guard let textView else {
                 return
@@ -404,7 +404,7 @@ extension EditorTextView: UIViewRepresentable {
             }
         }
 
-        /// 入力支援の置き換えを、取り消しに乗る経路で適用する。自動ロック中は本文を変えない。
+        /// 入力支援と details の開閉の置き換えを、取り消しに乗る経路で適用する。自動ロック中は本文を変えない。
         func apply(edit: EditorTextEdit) {
             guard let textView, textView.isEditable, let textRange = textRange(range: edit.range) else {
                 return
@@ -732,7 +732,7 @@ extension EditorTextView: NSViewRepresentable {
             restyle(range: NSRange(location: 0, length: (textView.string as NSString).length))
         }
 
-        /// range を含む行の装飾を引き直し、カーソル行の記録・チェックボックスとカード・入力属性も追随させる。
+        /// range を含む段落の装飾を引き直し、カーソル行の記録・チェックボックスとカード・入力属性も追随させる。
         private func restyle(range: NSRange) {
             guard let textView, let textStorage = textView.textStorage else {
                 return
@@ -897,7 +897,7 @@ extension EditorTextView: NSViewRepresentable {
             textView.scrollRangeToVisible(edit.selectedRange)
         }
 
-        /// 入力支援の置き換えを、取り消しに乗る経路で適用する。自動ロック中は shouldChangeText が false を返し、本文を変えない。
+        /// 入力支援と details の開閉の置き換えを、取り消しに乗る経路で適用する。自動ロック中は shouldChangeText が false を返し、本文を変えない。
         func apply(edit: EditorTextEdit) {
             guard let textView, textView.shouldChangeText(in: edit.range, replacementString: edit.replacement) else {
                 return

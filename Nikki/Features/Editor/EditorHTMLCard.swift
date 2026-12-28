@@ -28,11 +28,16 @@ func editorHTMLCards(text: NSString, selectedRange: NSRange) -> [EditorHTMLCard]
 }
 
 /// img・details の行を、カードにせず HTML のまま見せるか。カーソルのある行のほか、段落の一部だけの行 (U+2028 で
-/// 区切られた行) も含む。行の高さは段落ごとにしか持たせられず、カードの場所を空けられないため。
+/// 区切られた行) と、垂直タブ・改ページの混ざる行も含む。行の高さは段落ごとにしか持たせられず、カードの場所を
+/// 空けられないため。また、パーサは垂直タブ・改ページでもブロックを分け、後ろの文字がカードに隠れるため。
 /// - Parameter lineRange: 行末の改行を含む行の範囲。
 func editorHTMLLineRevealsSource(lineRange: NSRange, selectedRange: NSRange, text: NSString) -> Bool {
     editorLineRevealsSyntax(lineRange: lineRange, selectedRange: selectedRange, text: text)
         || !NSEqualRanges(text.paragraphRange(for: lineRange), lineRange)
+        || text.rangeOfCharacter(
+            from: .newlines,
+            range: editorLineContentRange(lineRange: lineRange, text: text)
+        ).location != NSNotFound
 }
 
 /// カードの上下に空ける余白。iPhone SE と macOS の画面で、前後の行と詰まらずに見えることを確かめた値。

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 本文の1か所の置き換えと、その後の選択範囲。入力支援 (Return・ショートカット) の結果を表し、
+/// 本文の1か所の置き換えと、その後の選択範囲。入力支援 (Return・ショートカット) と details の開閉の結果を表し、
 /// EditorTextView が取り消しに乗る経路でテキストビューへ適用する。
 struct EditorTextEdit: Equatable {
     /// 置き換える範囲。
@@ -13,8 +13,7 @@ struct EditorTextEdit: Equatable {
 
 /// チェックリスト行で Return を押した時の置き換え。本文のある項目では次の行に未完了の項目を続け、
 /// 空の項目 (空白だけの項目を含む) では記法を消してリストを終える (Obsidian と同じ)。チェックリスト行でない時と、
-/// キャレットが記法の中か前にある時、
-/// 選択が後ろの行の行頭か、後ろの項目の記法の途中で終わる時は nil を返し、普通の改行に任せる。
+/// キャレットが記法の中か前にある時、選択が空でない後ろの行の行頭か、後ろの項目の記法の途中で終わる時は nil を返し、普通の改行に任せる。
 /// - Parameter selectedRange: 改行で置き換わる範囲 (キャレットだけなら長さ 0)。
 func editorReturnEdit(text: NSString, selectedRange: NSRange) -> EditorTextEdit? {
     let contentRange = editorLineContentRange(

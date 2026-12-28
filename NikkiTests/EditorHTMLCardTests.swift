@@ -84,6 +84,40 @@ struct EditorHTMLCardTests {
                 selectedRange: NSRange(location: 17, length: 0)
             ).isEmpty
         )
+        #expect(
+            editorChecklistToggleEdit(
+                text: "<img alt=\"a\">\(character)朝" as NSString,
+                selectedRange: NSRange(location: 3, length: 0)
+            ) == nil
+        )
+    }
+
+    @Test("open が重複した details の行は、1 回で閉じる")
+    func duplicatedOpenIsRemovedAtOnce() {
+        #expect(
+            editorDetailsToggleEdit(
+                card: EditorHTMLCard(lineRange: NSRange(location: 0, length: 30), lineText: "<details open open></details>"),
+                selectedRange: NSRange(location: 0, length: 0)
+            )?.replacement == "<details></details>"
+        )
+    }
+
+    @Test("U+2028 で区切られた段落の 2 行目だけを引き直しても、同じ段落の 1 行目の装飾も引き直される")
+    func restyleCoversWholeParagraph() {
+        let textStorage = NSTextStorage(string: "<img alt=\"a\">\u{2028}朝\n夜")
+        textStorage.addAttribute(
+            .foregroundColor,
+            value: EditorTextColor.clear,
+            range: NSRange(location: 0, length: textStorage.length)
+        )
+        editorRestyle(
+            textStorage: textStorage,
+            range: NSRange(location: 14, length: 1),
+            bodyFontSize: 15,
+            selectedRange: NSRange(location: 17, length: 0),
+            markedRange: nil
+        )
+        #expect(textStorage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? EditorTextColor != .clear)
     }
 
     @Test(

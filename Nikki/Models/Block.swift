@@ -369,7 +369,7 @@ nonisolated extension Block {
         detailsOpenAttributeRange(line: line) != nil
     }
 
-    /// details 行の開始タグの open 属性を付け外しした行。opens が true なら追加、false なら除去する。
+    /// details 行の開始タグの open 属性を付け外しした行。opens が true なら追加、false なら (重複していればすべて) 除去する。
     /// summary 以外の属性や書き方は元の行のまま保ち、open が先頭以外の位置にあっても重複させない。
     static func togglingDetailsOpenAttribute(rawMarkdown: String, opens: Bool) -> String {
         if opens {
@@ -379,12 +379,11 @@ nonisolated extension Block {
             }
             return rawMarkdown.replacing("<details", with: "<details open", maxReplacements: 1)
         }
-        if let range = detailsOpenAttributeRange(line: rawMarkdown) {
-            var closed = rawMarkdown
+        var closed = rawMarkdown
+        while let range = detailsOpenAttributeRange(line: closed) {
             closed.removeSubrange(range)
-            return closed
         }
-        return rawMarkdown
+        return closed
     }
 
     /// name="値" 形式の HTML 属性値を取り出す。

@@ -265,6 +265,46 @@ struct EditorTextViewTests {
         window.isHidden = true
     }
 
+    @Test("紙の色が変わると、カードの地の色も変わる")
+    func cardFollowsPaperColor() throws {
+        let editor = EditorTextView(text: .constant("<img alt=\"夕焼け\">\n朝"), bodyFontSize: 15)
+        let hostingController = UIHostingController(rootView: editor.environment(\.paperColor, .red))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
+        window.rootViewController = hostingController
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let coordinator = try #require(editorTextView(rootView: window)?.delegate as? EditorTextView.Coordinator)
+        coordinator.updateOverlays()
+        #expect(coordinator.cardControllers.map(\.rootView.paperColor) == [.red])
+        hostingController.rootView = editor.environment(\.paperColor, .blue)
+        // SwiftUI の更新は次の runloop で届く。
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        #expect(coordinator.cardControllers.map(\.rootView.paperColor) == [.blue])
+        window.isHidden = true
+    }
+
+    @Test("画面の下のカードから HTML の編集に移ると、折り返した行の末尾のキャレットが見える位置に来る")
+    func editingFromCardRevealsCaret() {
+        let editing = Editing(
+            markdown: (0..<40).map { "段落 \($0)\n" }.joined()
+                + "<img alt=\"写真\" src=\"" + String(repeating: "a b ", count: 400) + "\">\n朝",
+            caretLocation: 0
+        )
+        let window = hostingWindow(editing: editing)
+        UIView.performWithoutAnimation {
+            editing.coordinator.cardControllers[0].rootView.onEdit()
+        }
+        #expect(
+            window.bounds.contains(
+                editing.textView.convert(
+                    editing.textView.caretRect(for: editing.textView.selectedTextRange?.start ?? editing.textView.beginningOfDocument),
+                    to: window
+                )
+            )
+        )
+        window.isHidden = true
+    }
+
     /// rootView の下にあるエディタのテキストビュー。無い時は nil を返す。
     private func editorTextView(rootView: UIView) -> EditorUITextView? {
         rootView as? EditorUITextView ?? rootView.subviews.lazy.compactMap { editorTextView(rootView: $0) }.first
@@ -732,6 +772,12 @@ struct EditorTextViewTests {
         coordinator.cardViews[0].rootView.onEdit()
         #expect(textView.selectedRange() == NSRange(location: 45, length: 0))
         #expect(coordinator.cardViews.map(\.isHidden) == [true, true])
+        textView.setSelectedRange(NSRange(location: 47, length: 0))
+        textView.isEditable = false
+        coordinator.cardViews[0].rootView.onToggle()
+        coordinator.cardViews[0].rootView.onEdit()
+        #expect(markdown == "<details open><summary>メモ</summary></details>\n朝さくら")
+        #expect(textView.selectedRange() == NSRange(location: 47, length: 0))
     }
 
     @Test("Return での継続と切り替えを、取り消しとやり直しで行き来できる")

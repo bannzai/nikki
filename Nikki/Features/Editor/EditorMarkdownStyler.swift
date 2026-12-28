@@ -47,8 +47,7 @@ func editorLineStyle(lineText: String) -> EditorLineStyle {
             syntaxRange: NSRange(location: 0, length: Block.uncheckedPrefix.utf16.count)
         )
     case .image, .details:
-        // パーサは垂直タブ・改ページでもブロックを分ける。後ろの文字がカードに隠れないよう、混ざる行はカードにしない。
-        return lineText.rangeOfCharacter(from: .newlines) == nil ? .html : .paragraph
+        return .html
     case .paragraph, nil:
         return .paragraph
     }
