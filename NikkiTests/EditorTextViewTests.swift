@@ -210,27 +210,37 @@ struct EditorTextViewTests {
         window.isHidden = true
     }
 
-    @Test("チェックリスト行の Return は次の項目を続け、空の項目の Return は記法を消す")
+    @Test("チェックリスト行で打った Return は次の項目を続け、空の項目の Return は記法を消す。ロック中は続けない")
     func returnContinuesAndEndsChecklist() {
         let editing = Editing(markdown: "- [x] 麦茶", caretLocation: 8)
+        editing.textView.onReturn = { [weak coordinator = editing.coordinator] in
+            coordinator?.continueChecklist() ?? false
+        }
+        editing.textView.isEditable = false
+        #expect(!editing.coordinator.continueChecklist())
+        editing.textView.isEditable = true
+        editing.textView.insertText("\n")
+        #expect(editing.source.markdown == "- [x] 麦茶\n- [ ] ")
+        #expect(editing.textView.selectedRange == NSRange(location: 15, length: 0))
+        editing.textView.insertText("\n")
+        #expect(editing.source.markdown == "- [x] 麦茶\n")
+        #expect(editing.textView.selectedRange == NSRange(location: 9, length: 0))
+        // チェックリストの外では、普通の改行になる。
+        editing.textView.insertText("\n")
+        #expect(editing.textView.text == "- [x] 麦茶\n\n")
+    }
+
+    @Test("貼り付けや取り消しで入る改行では、項目を続けない")
+    func insertedNewlineDoesNotContinueChecklist() {
+        let editing = Editing(markdown: "- [ ] 麦茶", caretLocation: 8)
         #expect(
-            !editing.coordinator.textView(
+            editing.coordinator.textView(
                 editing.textView,
                 shouldChangeTextIn: NSRange(location: 8, length: 0),
                 replacementText: "\n"
             )
         )
-        #expect(editing.source.markdown == "- [x] 麦茶\n- [ ] ")
-        #expect(editing.textView.selectedRange == NSRange(location: 15, length: 0))
-        #expect(
-            !editing.coordinator.textView(
-                editing.textView,
-                shouldChangeTextIn: NSRange(location: 15, length: 0),
-                replacementText: "\n"
-            )
-        )
-        #expect(editing.source.markdown == "- [x] 麦茶\n")
-        #expect(editing.textView.selectedRange == NSRange(location: 9, length: 0))
+        #expect(editing.textView.text == "- [ ] 麦茶")
     }
 
     @Test("ショートカットでキャレットの行のチェックボックスが切り替わる。ロック中は変わらない")
@@ -264,13 +274,7 @@ struct EditorTextViewTests {
         let editing = Editing(markdown: "- [ ] 朝", caretLocation: 7)
         editing.textView.setMarkedText("さくら", selectedRange: NSRange(location: 3, length: 0))
         #expect(editing.textView.markedTextRange != nil)
-        #expect(
-            editing.coordinator.textView(
-                editing.textView,
-                shouldChangeTextIn: NSRange(location: 7, length: 3),
-                replacementText: "\n"
-            )
-        )
+        #expect(!editing.coordinator.continueChecklist())
         editing.coordinator.toggleSelectedLines()
         #expect(editing.textView.text == "- [ ] 朝さくら")
     }
@@ -460,12 +464,15 @@ struct EditorTextViewTests {
         textView.string = markdown
         textView.delegate = coordinator
         coordinator.textView = textView
+        textView.onReturn = { [weak coordinator] in
+            coordinator?.continueChecklist() ?? false
+        }
 
         textView.setSelectedRange(NSRange(location: 8, length: 0))
-        textView.insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0))
+        textView.insertNewline(nil)
         #expect(markdown == "- [x] 麦茶\n- [ ] ")
         #expect(textView.selectedRange() == NSRange(location: 15, length: 0))
-        textView.insertText("\n", replacementRange: NSRange(location: NSNotFound, length: 0))
+        textView.insertNewline(nil)
         #expect(markdown == "- [x] 麦茶\n")
 
         coordinator.toggleSelectedLines()
@@ -479,39 +486,23 @@ struct EditorTextViewTests {
             selectedRange: NSRange(location: 3, length: 0),
             replacementRange: NSRange(location: 15, length: 0)
         )
+        #expect(!coordinator.continueChecklist())
         coordinator.toggleSelectedLines()
         #expect(markdown == "- [x] 麦茶\n- [ ] さくら")
     }
 
-    @Test("取り消しとやり直しで戻る改行では、項目を続けない")
-    func undoneNewlineDoesNotContinueChecklist() {
-        let coordinator = EditorTextView.Coordinator(parent: EditorTextView(text: .constant("- [ ] 麦茶朝"), bodyFontSize: 15))
+    @Test("貼り付けや取り消しで入る改行では、項目を続けない")
+    func insertedNewlineDoesNotContinueChecklist() {
+        let coordinator = EditorTextView.Coordinator(parent: EditorTextView(text: .constant("- [ ] 麦茶"), bodyFontSize: 15))
         let textView = EditorNSTextView(usingTextLayoutManager: true)
-        textView.string = "- [ ] 麦茶朝"
+        textView.string = "- [ ] 麦茶"
         textView.delegate = coordinator
         coordinator.textView = textView
-        var allowsNewline: [Bool] = []
-        /// 取り消しとやり直しの最中に届く、改行を戻す変更の問い合わせを再現する。
-        func registerNewlineUndo() {
-            coordinator.undoManager.registerUndo(withTarget: textView) { _ in
-                registerNewlineUndo()
-                allowsNewline.append(
-                    coordinator.textView(
-                        textView,
-                        shouldChangeTextIn: NSRange(location: 8, length: 0),
-                        replacementString: "\n"
-                    )
-                )
-            }
+        textView.onReturn = { [weak coordinator] in
+            coordinator?.continueChecklist() ?? false
         }
-        coordinator.undoManager.groupsByEvent = false
-        coordinator.undoManager.beginUndoGrouping()
-        registerNewlineUndo()
-        coordinator.undoManager.endUndoGrouping()
-        coordinator.undoManager.undo()
-        coordinator.undoManager.redo()
-        #expect(allowsNewline == [true, true])
-        #expect(textView.string == "- [ ] 麦茶朝")
+        textView.insertText("\n", replacementRange: NSRange(location: 8, length: 0))
+        #expect(textView.string == "- [ ] 麦茶\n")
     }
 
     @Test(
@@ -585,6 +576,35 @@ struct EditorTextViewTests {
             card: try #require(editorHTMLCards(text: markdown as NSString, selectedRange: textView.selectedRange()).last)
         )
         #expect(markdown == "<img alt=\"夕焼け\">\n<details open><summary>メモ</summary></details>\n朝")
+    }
+
+    @Test("Return での継続と切り替えを、取り消しとやり直しで行き来できる")
+    func checklistEditsAreUndoable() {
+        var markdown = "- [ ] 麦茶"
+        let coordinator = EditorTextView.Coordinator(
+            parent: EditorTextView(text: Binding(get: { markdown }, set: { markdown = $0 }), bodyFontSize: 15)
+        )
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.allowsUndo = true
+        textView.string = markdown
+        textView.delegate = coordinator
+        coordinator.textView = textView
+        // テストでは runloop ごとの自動の区切りが働かないため、編集ごとに区切る。
+        coordinator.undoManager.groupsByEvent = false
+        textView.setSelectedRange(NSRange(location: 8, length: 0))
+        for edit in [{ _ = coordinator.continueChecklist() }, { coordinator.toggleSelectedLines() }] {
+            coordinator.undoManager.beginUndoGrouping()
+            edit()
+            textView.breakUndoCoalescing()
+            coordinator.undoManager.endUndoGrouping()
+        }
+        #expect(markdown == "- [ ] 麦茶\n- [x] ")
+        coordinator.undoManager.undo()
+        #expect(markdown == "- [ ] 麦茶\n- [ ] ")
+        coordinator.undoManager.undo()
+        #expect(markdown == "- [ ] 麦茶")
+        coordinator.undoManager.redo()
+        #expect(markdown == "- [ ] 麦茶\n- [ ] ")
     }
 
     @Test("変換中の文字も本文に入り、変換が確定しても変わらない")

@@ -50,6 +50,32 @@ struct EditorChecklistEditTests {
         )
     }
 
+    @Test("次の項目の行頭か記法の途中まで選択した Return は、普通の改行に任せて記法を二重にしない", arguments: ["- [ ] b", "- [x] b"])
+    func returnWithSelectionEndingBeforeNextSyntaxIsNotHandled(nextLine: String) {
+        let text = ("- [ ] a\n" + nextLine) as NSString
+        #expect(editorReturnEdit(text: text, selectedRange: NSRange(location: 6, length: 2)) == nil)
+        #expect(editorReturnEdit(text: text, selectedRange: NSRange(location: 6, length: 7)) == nil)
+        // 次の項目の記法まで全部選んだ時は、記法ごと置き換わるため続ける。
+        #expect(
+            applied(
+                edit: editorReturnEdit(text: text, selectedRange: NSRange(location: 7, length: 7)),
+                text: text as String
+            ) == "- [ ] a\n- [ ] b"
+        )
+    }
+
+    @Test("絵文字のように 2 単位で数える文字があっても、キャレットが正しい位置に入る")
+    func returnAndToggleCountUTF16() {
+        #expect(
+            editorReturnEdit(text: "- [ ] 🍵", selectedRange: NSRange(location: 8, length: 0))?.selectedRange
+                == NSRange(location: 15, length: 0)
+        )
+        #expect(
+            editorChecklistToggleEdit(text: "🍵朝", selectedRange: NSRange(location: 2, length: 0))?.selectedRange
+                == NSRange(location: 8, length: 0)
+        )
+    }
+
     @Test("チェックリスト行でない時と、キャレットが記法の中にある時は、普通の改行に任せる")
     func returnOutsideChecklistIsNotHandled() {
         #expect(editorReturnEdit(text: "", selectedRange: NSRange(location: 0, length: 0)) == nil)
