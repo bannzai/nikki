@@ -727,6 +727,20 @@ final class EditorNSTextView: NSTextView {
         [.string]
     }
 
+    /// 選択範囲の markdown を pboard へ書き込む。標準の実装は、書き出す形式を上のプレーンテキストだけにすると
+    /// 何も書き込まない (macOS 26.6 で実測) ため、ここで書き込む。
+    override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        let selectedMarkdown =
+            selectedRanges
+            .map { (string as NSString).substring(with: $0.rangeValue) }
+            .joined(separator: "\n")
+        if selectedMarkdown.isEmpty {
+            return false
+        }
+        pboard.declareTypes([.string], owner: nil)
+        return pboard.setString(selectedMarkdown, forType: .string)
+    }
+
     override func paste(_ sender: Any?) {
         // 「すべてコピー」はプレーンテキスト (markdown) とリッチテキストの2表現を書き込む。
         // isRichText の NSTextView は RTF を選ぶが、RTF は記法を落とした表示用の文字列のため、

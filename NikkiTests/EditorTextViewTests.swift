@@ -304,6 +304,11 @@ struct EditorTextViewTests {
         #expect(textView.writeSelection(to: pasteboard, types: textView.writablePasteboardTypes))
         #expect(pasteboard.string(forType: .string) == "# 朝")
         #expect(pasteboard.data(forType: .rtf) == nil)
+
+        // 選択が無い時は、ペーストボードに今ある内容を消さない。
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        #expect(!textView.writeSelection(to: pasteboard, types: textView.writablePasteboardTypes))
+        #expect(pasteboard.string(forType: .string) == "# 朝")
         pasteboard.releaseGlobally()
     }
 
