@@ -152,7 +152,7 @@ struct EditorTextViewTests {
 
     @Test("チェックリストが減ると、余ったチェックボックスは隠れる")
     func extraCheckboxesAreHidden() {
-        let editing = Editing(markdown: "- [ ] 麦茶\n- [ ] 蚊取り線香\n朝", caretLocation: 20)
+        let editing = Editing(markdown: "- [ ] 麦茶\n- [ ] 蚊取り線香\n朝", caretLocation: 21)
         #expect(editing.coordinator.checkboxViews.count == 2)
         editing.textView.text = "朝"
         editing.coordinator.restyleAll()
