@@ -1,13 +1,13 @@
 import Foundation
 import Testing
 
+@testable import Nikki
+
 #if canImport(UIKit)
 import UIKit
 #else
 import AppKit
 #endif
-
-@testable import Nikki
 
 /// img・details の行に重ねるカードの列挙と、開閉の書き換えを検証する。
 struct EditorHTMLCardTests {
