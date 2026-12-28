@@ -78,8 +78,6 @@ func editorHeadingTextFont(level: Int) -> EditorTextFont {
 /// 1行に適用する属性のまとまり。範囲は行内ではなくドキュメント全体の位置で持ち、
 /// EditorTextView がそのまま NSTextStorage へ適用できるようにする。
 struct EditorLineAttributes {
-    /// 行全体の範囲 (改行を除く)。
-    var lineRange: NSRange
     /// 行全体に適用する基本属性。
     var lineAttributes: [NSAttributedString.Key: Any]
     /// 記法の範囲。記法の無い行は nil。
@@ -109,7 +107,6 @@ func editorLineAttributes(
     switch editorLineStyle(lineText: lineText) {
     case .heading(let level, let syntaxRange):
         return EditorLineAttributes(
-            lineRange: lineRange,
             lineAttributes: [
                 .font: editorHeadingTextFont(level: level),
                 .foregroundColor: inkColor,
@@ -135,7 +132,6 @@ func editorLineAttributes(
             lineAttributes[.strikethroughColor] = tertiaryColor
         }
         return EditorLineAttributes(
-            lineRange: lineRange,
             lineAttributes: lineAttributes,
             syntaxRange: NSRange(location: lineRange.location + syntaxRange.location, length: syntaxRange.length),
             syntaxAttributes: revealsSyntax
@@ -146,7 +142,6 @@ func editorLineAttributes(
         )
     case .html:
         return EditorLineAttributes(
-            lineRange: lineRange,
             lineAttributes: [
                 // attachment 表示を復元するまでの一時後退。生の HTML だとわかるよう等幅書体にする
                 // (大きさは読み合わせやすいよう本文に合わせる)。
@@ -163,7 +158,6 @@ func editorLineAttributes(
             paragraphStyle.lineSpacing = inkLineSpacing(fontSize: bodyFontSize, multiplier: 2.05)
         }
         return EditorLineAttributes(
-            lineRange: lineRange,
             lineAttributes: [
                 .font: editorFont(weight: .regular, size: bodyFontSize),
                 .foregroundColor: inkColor,
@@ -183,8 +177,10 @@ func editorLineAttributes(
 /// - Parameter lineRange: 行末の改行を含む行の範囲。
 func editorLineRevealsSyntax(lineRange: NSRange, selectedRange: NSRange, text: NSString) -> Bool {
     if selectedRange.length == 0 {
-        let caretLocation = min(selectedRange.location, text.length)
-        return NSEqualRanges(lineRange, text.lineRange(for: NSRange(location: caretLocation, length: 0)))
+        return NSEqualRanges(
+            lineRange,
+            text.lineRange(for: NSRange(location: min(selectedRange.location, text.length), length: 0))
+        )
     }
     return NSIntersectionRange(lineRange, selectedRange).length > 0
 }

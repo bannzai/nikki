@@ -297,6 +297,36 @@ struct EditorTextViewTests {
         #expect(zip(coordinator.checkboxViews, coordinator.checkboxViews.dropFirst()).allSatisfy { $0.frame.maxY <= $1.frame.minY })
     }
 
+    @Test("すべてコピーは、改行と空行を書いたとおりに残したテキストとリッチテキストの両方を書き込む")
+    func copyDraftWritesTextAndRichText() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        editorCopyDraftToPasteboard(draftMarkdown: "# 朝\n昼\n\n\n夜\n- [ ] \n\n", pasteboard: pasteboard)
+        #expect(pasteboard.string(forType: .string) == "# 朝\n昼\n\n\n夜")
+        #expect(pasteboard.data(forType: .rtf) != nil)
+        pasteboard.releaseGlobally()
+    }
+
+    @Test("本文の末尾へキャレットを置いてフォーカスする。ロック中はしない", arguments: [true, false])
+    func startEditingAtEndFocusesOnlyWhenEditable(isEditable: Bool) {
+        let coordinator = EditorTextView.Coordinator(parent: EditorTextView(text: .constant("朝\n昼"), bodyFontSize: 15))
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.string = "朝\n昼"
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        textView.isEditable = isEditable
+        coordinator.textView = textView
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 375, height: 600),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: true
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(textView)
+        coordinator.startEditingAtEnd()
+        #expect((window.firstResponder === textView) == isEditable)
+        #expect(textView.selectedRange() == NSRange(location: isEditable ? 3 : 0, length: 0))
+    }
+
     @Test("選択範囲のコピーは、記法の付いたプレーンテキストだけを書き出す")
     func selectionCopyWritesPlainTextOnly() {
         let textView = EditorNSTextView(usingTextLayoutManager: true)
