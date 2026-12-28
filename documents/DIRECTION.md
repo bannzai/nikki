@@ -34,7 +34,7 @@ launched_at:
 - [x] 複数端末の同期 (iCloud)
 - [x] 課金 (月額・年額・買い切り)
 - [ ] 書きづらさを直すエディタの作り直し ( https://github.com/bannzai/nikki/pull/112 )
-- [ ] テンプレートの作成数の上限をなくす ( https://github.com/bannzai/nikki/issues/109 )
+- [x] テンプレートの作成数の上限をなくす ( https://github.com/bannzai/nikki/issues/109 )
 - [ ] パスキーでのロック解除 ( https://github.com/bannzai/nikki/pull/113 )
 - [ ] 公開の準備 ( https://github.com/bannzai/nikki/issues/5 )
 
@@ -50,6 +50,8 @@ launched_at:
 | 2026-07-20 | 対応する端末 | iOS / iPadOS / macOS で出し、Web 版は見送る ( https://github.com/bannzai/nikki/issues/5 ) | bannzai |
 | 2026-08-25 | 課金の境界 | 「テンプレートは全部無料でいいや」。作成数の上限をなくす ( https://github.com/bannzai/nikki/issues/109 ) | bannzai |
 | 2026-12-28 | 開発の再開 | テンプレートの無料化を先に済ませ、続けてエディタの作り直しに進む | bannzai |
+| 2026-12-28 | この文書の確認 | 仮説と、AI に任せる範囲はこの内容でよい | bannzai |
+| 2026-12-28 | 判定基準の数字 | 仮のままにして、公開の前に決める | bannzai |
 
 ## agent に任せること
 
