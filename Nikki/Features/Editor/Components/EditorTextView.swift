@@ -609,6 +609,21 @@ extension EditorTextView: NSViewRepresentable {
         // parent (representable の値) を後から差し替えるため memberwise ではなくカスタム init にする。
         init(parent: EditorTextView) {
             self.parent = parent
+            super.init()
+            // UndoManager からの取り消し・やり直しでは textDidChange が呼ばれないため (macOS での実測)、履歴の通知で受ける。
+            for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+                NotificationCenter.default.addObserver(self, selector: #selector(undoManagerDidRestoreText), name: name, object: undoManager)
+            }
+        }
+
+        /// 取り消し・やり直しで戻った本文を、markdown Binding と装飾へ反映する。
+        @objc private func undoManagerDidRestoreText(_ notification: Notification) {
+            guard let textView else {
+                return
+            }
+            parent.text = textView.string
+            editedRange = nil
+            restyleAll()
         }
 
         /// IME 変換中 (未確定) のテキストの範囲。変換中の行は装飾を引き直さない。
