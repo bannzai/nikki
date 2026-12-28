@@ -241,6 +241,28 @@ struct EditorTextViewTests {
         #expect(markdown == "- [x] 麦茶\n朝\n昼\n夜")
     }
 
+    @Test("変換中の文字も本文に入り、変換が確定しても変わらない")
+    func markedTextReachesSource() {
+        var markdown = "朝"
+        let coordinator = EditorTextView.Coordinator(
+            parent: EditorTextView(text: Binding(get: { markdown }, set: { markdown = $0 }), bodyFontSize: 15)
+        )
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.string = markdown
+        textView.delegate = coordinator
+        coordinator.textView = textView
+        textView.setMarkedText(
+            "さくら",
+            selectedRange: NSRange(location: 3, length: 0),
+            replacementRange: NSRange(location: 1, length: 0)
+        )
+        #expect(textView.hasMarkedText())
+        #expect(markdown == "朝さくら")
+        textView.viewWillMove(toWindow: nil)
+        #expect(textView.string == "朝さくら")
+        #expect(markdown == "朝さくら")
+    }
+
     @Test("変換中の文字は、テキストビューが window から外れる前に確定する")
     func markedTextIsCommittedBeforeLeavingWindow() {
         let textView = EditorNSTextView(usingTextLayoutManager: true)

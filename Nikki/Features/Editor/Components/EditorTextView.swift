@@ -686,6 +686,13 @@ final class EditorNSTextView: NSTextView {
         }
     }
 
+    /// 変換中の文字が変わるたびに delegate へ知らせ、編集中の本文にも入れる。知らせないと、変換中に
+    /// テンプレート一覧を開いた時や自動ロックがかかった時に、変換中の文字が本文に残らない。
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: self))
+    }
+
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         // テンプレート一覧を開くと window から外れる。変換中の文字を残したまま外れると、変換中は本文を
         // 差し替えない決まりのため、選んだテンプレートの本文が入らない。外れる前に変換を確定させる。
