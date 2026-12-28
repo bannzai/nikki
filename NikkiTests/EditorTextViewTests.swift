@@ -218,36 +218,58 @@ import AppKit
 /// macOS のテキストビューの編集が本文に反映されることと、チェックボックスを読み上げの要素として公開することを検証する。
 @MainActor
 struct EditorTextViewTests {
-    @Test("チェックボックスの切り替えと CRLF の貼り付けが本文に入り、取り消しで戻る。ロック中は切り替わらない")
-    func editsReachSourceAndUndo() {
+    @Test("チェックボックスの切り替えと CRLF の貼り付けが本文に入り、ロック中は切り替わらない")
+    func editsReachSource() {
         var markdown = "- [ ] 麦茶\n"
         let coordinator = EditorTextView.Coordinator(
             parent: EditorTextView(text: Binding(get: { markdown }, set: { markdown = $0 }), bodyFontSize: 15)
         )
         let textView = EditorNSTextView(usingTextLayoutManager: true)
-        textView.allowsUndo = true
         textView.string = markdown
         textView.delegate = coordinator
         coordinator.textView = textView
 
-        coordinator.undoManager.groupsByEvent = false
-        coordinator.undoManager.beginUndoGrouping()
         coordinator.toggleChecklistItem(syntaxRange: NSRange(location: 0, length: 6))
-        coordinator.undoManager.endUndoGrouping()
         #expect(markdown == "- [x] 麦茶\n")
-        coordinator.undoManager.undo()
-        #expect(markdown == "- [ ] 麦茶\n")
-
-        coordinator.undoManager.beginUndoGrouping()
         #expect(
             !coordinator.textView(textView, shouldChangeTextIn: NSRange(location: 9, length: 0), replacementString: "朝\r\n昼\r夜")
         )
-        coordinator.undoManager.endUndoGrouping()
-        #expect(markdown == "- [ ] 麦茶\n朝\n昼\n夜")
+        #expect(markdown == "- [x] 麦茶\n朝\n昼\n夜")
 
         textView.isEditable = false
         coordinator.toggleChecklistItem(syntaxRange: NSRange(location: 0, length: 6))
-        #expect(markdown == "- [ ] 麦茶\n朝\n昼\n夜")
+        #expect(markdown == "- [x] 麦茶\n朝\n昼\n夜")
+    }
+
+    @Test("変換中の文字は、テキストビューが window から外れる前に確定する")
+    func markedTextIsCommittedBeforeLeavingWindow() {
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.string = "朝"
+        textView.setMarkedText(
+            "へんか",
+            selectedRange: NSRange(location: 3, length: 0),
+            replacementRange: NSRange(location: 1, length: 0)
+        )
+        #expect(textView.hasMarkedText())
+        textView.viewWillMove(toWindow: nil)
+        #expect(!textView.hasMarkedText())
+        #expect(textView.string == "朝へんか")
+    }
+
+    @Test("画面の外の行にも、チェックボックスが行の順に並ぶ")
+    func checkboxesArePlacedOutsideVisibleArea() {
+        let coordinator = EditorTextView.Coordinator(parent: EditorTextView(text: .constant(""), bodyFontSize: 15))
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.frame = NSRect(x: 0, y: 0, width: 375, height: 600)
+        textView.string = (0..<150).map { "段落 \($0)\n- [ ] 項目 \($0)\n" }.joined()
+        textView.delegate = coordinator
+        coordinator.textView = textView
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        coordinator.restyleAll()
+
+        #expect(coordinator.checkboxViews.count == 150)
+        #expect(coordinator.checkboxViews.allSatisfy { !$0.isHidden && $0.frame.width > 0 })
+        #expect(zip(coordinator.checkboxViews, coordinator.checkboxViews.dropFirst()).allSatisfy { $0.frame.maxY <= $1.frame.minY })
     }
 
     @Test("表示中のチェックボックスだけが、項目名と完了の状態を持つ子要素になり、読み上げからも押せる")

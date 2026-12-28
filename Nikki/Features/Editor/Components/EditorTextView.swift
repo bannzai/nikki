@@ -396,7 +396,7 @@ final class EditorCheckboxOverlayView: UIView {
 
 extension EditorTextView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
-        // TextKit 2 スタックで生成する。位置計算は firstRect(forCharacterRange:) で行い、
+        // TextKit 2 スタックで生成する。位置計算は textLayoutManager で行い、
         // layoutManager (TextKit 1) には触れない (TextKit 1 への内部フォールバックを防ぐ)。
         let textView = EditorNSTextView(usingTextLayoutManager: true)
         textView.delegate = context.coordinator
@@ -431,7 +431,7 @@ extension EditorTextView: NSViewRepresentable {
         DispatchQueue.main.async {
             textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
             textView.window?.makeFirstResponder(textView)
-            // チェックボックスの矩形は window が付いてからでないと計算できないため、ここで並べ直す。
+            // 本文の幅は window が付いてから決まるため、ここで並べ直す。
             context.coordinator.updateCheckboxes()
         }
         return scrollView
@@ -556,10 +556,12 @@ extension EditorTextView: NSViewRepresentable {
 
         /// チェックボックスのオーバーレイを、カーソルの無いチェックリスト行の記法の位置へ並べ直す。
         func updateCheckboxes() {
-            guard let textView, let window = textView.window else {
+            guard let textView, let textLayoutManager = textView.textLayoutManager else {
                 return
             }
             textView.layoutSubtreeIfNeeded()
+            // 画面外の行は概算の高さで置かれるため、チェックボックスの位置を求める前に全体の配置を確定させる。
+            textLayoutManager.ensureLayout(for: textLayoutManager.documentRange)
             let boxes = editorChecklistBoxes(text: textView.string as NSString, selectedRange: textView.selectedRange())
             for (index, box) in boxes.enumerated() {
                 let view: EditorCheckboxOverlayView
@@ -570,14 +572,9 @@ extension EditorTextView: NSViewRepresentable {
                     checkboxViews.append(view)
                     textView.addSubview(view)
                 }
-                // firstRect はスクリーン座標で返るため、window 経由でテキストビューの座標へ戻す。
-                let screenRect = textView.firstRect(forCharacterRange: box.syntaxRange, actualRange: nil)
-                if screenRect.isEmpty {
-                    view.isHidden = true
-                    continue
-                }
-                view.isHidden = false
-                view.frame = textView.convert(window.convertFromScreen(screenRect), from: nil)
+                let syntaxRect = rect(textLayoutManager: textLayoutManager, range: box.syntaxRange)
+                view.isHidden = syntaxRect.isEmpty
+                view.frame = syntaxRect
                 view.done = box.done
                 view.itemText = box.itemText
                 view.onToggle = { [weak self] in
@@ -588,6 +585,25 @@ extension EditorTextView: NSViewRepresentable {
             for extraView in checkboxViews.dropFirst(boxes.count) {
                 extraView.isHidden = true
             }
+        }
+
+        /// range の文字がテキストビューの座標で占める矩形。範囲が本文の外の時は空の矩形を返す。
+        /// NSTextView の firstRect は画面の外の行で空の矩形を返す (macOS 26.6 で実測) ため、配置から直接求める。
+        private func rect(textLayoutManager: NSTextLayoutManager, range: NSRange) -> CGRect {
+            var rect = CGRect.zero
+            if let textView,
+                let start = textLayoutManager.location(textLayoutManager.documentRange.location, offsetBy: range.location),
+                let textRange = NSTextRange(
+                    location: start,
+                    end: textLayoutManager.location(start, offsetBy: range.length)
+                )
+            {
+                textLayoutManager.enumerateTextSegments(in: textRange, type: .standard) { _, segmentRect, _, _ in
+                    rect = segmentRect.offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
+                    return false
+                }
+            }
+            return rect
         }
 
         /// チェックリスト行の「[ ]」⇔「[x]」を裏返す。文字数が変わらない置換のため、キャレットは動かさない。
@@ -668,6 +684,16 @@ final class EditorNSTextView: NSTextView {
             layoutedSize = frame.size
             onLayoutSizeChange?()
         }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        // テンプレート一覧を開くと window から外れる。変換中の文字を残したまま外れると、変換中は本文を
+        // 差し替えない決まりのため、選んだテンプレートの本文が入らない。外れる前に変換を確定させる。
+        if newWindow == nil, hasMarkedText() {
+            unmarkText()
+            inputContext?.discardMarkedText()
+        }
+        super.viewWillMove(toWindow: newWindow)
     }
 
     override func viewDidMoveToWindow() {
