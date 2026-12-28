@@ -70,7 +70,7 @@ private func editorDrawCheckbox(context: CGContext?, bounds: CGRect, done: Bool)
 extension EditorTextView: UIViewRepresentable {
     func makeUIView(context: Context) -> UITextView {
         // TextKit 2 スタックで生成する。layoutManager (TextKit 1) には触れず、
-        // 位置計算は UITextInput の firstRect(for:) で行う (TextKit 1 への内部フォールバックを防ぐ)。
+        // 位置計算は textLayoutManager で行う (TextKit 1 への内部フォールバックを防ぐ)。
         let textView = EditorUITextView(usingTextLayoutManager: true)
         textView.delegate = context.coordinator
         textView.backgroundColor = .clear
@@ -464,6 +464,8 @@ final class EditorCheckboxOverlayView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
+        // 大きさは配置が確定した後に決まる。既定の伸縮では、決まる前に描いた絵が引き伸ばされる。
+        contentMode = .redraw
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap)))
         isAccessibilityElement = true
         accessibilityTraits = [.toggleButton]

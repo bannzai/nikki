@@ -335,21 +335,24 @@ struct EditorTextViewTests {
         UIPasteboard.remove(withName: pasteboard.name)
     }
 
-    @Test("長い本文でも、1文字の入力で装飾の引き直しが入力を待たせない")
+    @Test("長い本文でも、1文字の入力から画面に出るまでが待たせない")
     func typingInLongEntryStaysResponsive() {
         let editing = Editing(
             markdown: (0..<300).map { "段落 \($0)\n- [ ] 項目 \($0)" }.joined(separator: "\n"),
             caretLocation: 0
         )
+        let window = hostingWindow(editing: editing)
         let duration = ContinuousClock().measure {
             for _ in 0..<10 {
                 editing.textView.insertText("あ")
+                editing.textView.layoutIfNeeded()
             }
         }
         print("LONG_ENTRY_TYPING per keystroke: \(duration / 10)")
         #expect(editing.source.markdown.hasPrefix(String(repeating: "あ", count: 10)))
         // 1文字あたり 100 ミリ秒 (押した直後と感じられる応答の目安) を上限にする。
         #expect(duration / 10 < .milliseconds(100))
+        window.isHidden = true
     }
 }
 #elseif canImport(AppKit)
