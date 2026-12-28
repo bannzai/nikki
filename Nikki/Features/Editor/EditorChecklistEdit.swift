@@ -13,7 +13,8 @@ struct EditorTextEdit: Equatable {
 
 /// チェックリスト行で Return を押した時の置き換え。本文のある項目では次の行に未完了の項目を続け、
 /// 空の項目では記法を消してリストを終える (Obsidian と同じ)。チェックリスト行でない時と、
-/// キャレットが記法の中か前にある時は nil を返し、普通の改行に任せる。
+/// キャレットが記法の中か前にある時、
+/// 選択が後ろの項目の記法より前で終わる時は nil を返し、普通の改行に任せる。
 /// - Parameter selectedRange: 改行で置き換わる範囲 (キャレットだけなら長さ 0)。
 func editorReturnEdit(text: NSString, selectedRange: NSRange) -> EditorTextEdit? {
     let contentRange = editorLineContentRange(
@@ -23,6 +24,17 @@ func editorReturnEdit(text: NSString, selectedRange: NSRange) -> EditorTextEdit?
     guard case .checklistItem(_, let syntaxRange) = editorLineStyle(lineText: text.substring(with: contentRange)),
         selectedRange.location >= contentRange.location + syntaxRange.length
     else {
+        return nil
+    }
+    // 選択が後ろの項目の行頭か記法の途中で終わる時は、その項目の記法が残るため、記法を足すと二重になる。
+    let endLineRange = editorLineContentRange(
+        lineRange: text.lineRange(for: NSRange(location: NSMaxRange(selectedRange), length: 0)),
+        text: text
+    )
+    if endLineRange.location > contentRange.location,
+        case .checklistItem(_, let endSyntaxRange) = editorLineStyle(lineText: text.substring(with: endLineRange)),
+        NSMaxRange(selectedRange) < endLineRange.location + endSyntaxRange.length
+    {
         return nil
     }
     if selectedRange.length == 0, contentRange.length == syntaxRange.length {
