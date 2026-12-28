@@ -19,10 +19,10 @@ struct EditorHTMLCardTests {
         #expect(editorHTMLCards(text: "", selectedRange: NSRange(location: 0, length: 0)).isEmpty)
     }
 
-    @Test("行の範囲は改行を含まない")
-    func cardRangeExcludesNewline() {
+    @Test("行の範囲は、どの改行の文字も含まない", arguments: ["\n", "\r\n", "\u{2028}", "\u{2029}"])
+    func cardRangeExcludesNewline(newline: String) {
         #expect(
-            editorHTMLCards(text: "<img alt=\"a\">\n朝", selectedRange: NSRange(location: 14, length: 0)).first?.lineRange
+            editorHTMLCards(text: "<img alt=\"a\">\(newline)朝" as NSString, selectedRange: NSRange(location: 15, length: 0)).first?.lineRange
                 == NSRange(location: 0, length: 13)
         )
     }

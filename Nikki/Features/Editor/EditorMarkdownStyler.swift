@@ -218,10 +218,9 @@ func editorLineRevealsSyntax(lineRange: NSRange, selectedRange: NSRange, text: N
 /// 行末の改行を除いた、行の文字の範囲。改行の無い最終行は lineRange のまま返す。
 /// - Parameter lineRange: 行末の改行を含む行の範囲。
 func editorLineContentRange(lineRange: NSRange, text: NSString) -> NSRange {
-    if lineRange.length > 0, text.character(at: NSMaxRange(lineRange) - 1) == 0x0A {
-        return NSRange(location: lineRange.location, length: lineRange.length - 1)
-    }
-    return lineRange
+    var contentsEnd = 0
+    text.getLineStart(nil, end: nil, contentsEnd: &contentsEnd, for: lineRange)
+    return NSRange(location: lineRange.location, length: contentsEnd - lineRange.location)
 }
 
 /// range を含む行範囲の装飾を引き直す。文字は一切変更せず、属性だけを貼り直す。
