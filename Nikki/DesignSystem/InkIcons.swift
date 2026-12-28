@@ -20,7 +20,6 @@ enum InkIcons {
     static let book = "book.closed"
     static let archive = "archivebox"
     static let unarchive = "tray.and.arrow.up"
-    static let copy = "doc.on.doc"
     static let copyAll = "doc.on.doc.fill"
 }
 

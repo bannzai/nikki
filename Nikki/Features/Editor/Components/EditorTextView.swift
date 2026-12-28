@@ -1,0 +1,846 @@
+import SwiftUI
+
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
+
+/// 本文全体を1つのテキストビューで編集する。表示は markdown の記法を行単位で装飾し、
+/// ソースは常に markdown 文字列 (text Binding) のまま持つ (issue #111)。
+/// 行頭の Backspace での行結合・行途中の Return での分割・↑↓ 移動・行またぎの選択・undo は
+/// テキストビュー標準の挙動として成立させる。記法の解釈と属性の組み立ては EditorMarkdownStyler が行う。
+struct EditorTextView {
+    /// 編集中の本文の markdown。
+    @Binding var text: String
+    /// 段落・チェックリストの文字の大きさ。設定「文字の大きさ」を反映する (見出しは見出しの書体で固定)。
+    let bodyFontSize: CGFloat
+}
+
+/// テキストビューの端から本文までの余白。書きはじめの案内を本文の1行目に重ねる EditorPage からも使う。
+/// 値は、ブロックごとの入力欄だった時の本文の余白と同じにし、作り替えで本文の位置が動かないようにしている。
+let editorTextInset = CGSize(width: 28, height: 10)
+
+/// チェックボックスの見た目の寸法。EditorCheckboxToggleStyle (SwiftUI 側) の見本(1j)の寸法と対応させる。
+private let editorCheckboxBoxSize: CGFloat = 19
+
+/// チェックボックスを描く。見た目は EditorCheckboxToggleStyle (完了は墨地+白チェック、
+/// 未完了は角丸枠) と対応させる。bounds は記法「- [ ] 」の矩形で、ボックスは左寄せ・上下中央に置く。
+/// 座標系は y 下向き (iOS の draw と flipped な NSView) を前提にする。
+private func editorDrawCheckbox(context: CGContext?, bounds: CGRect, done: Bool) {
+    guard let context else {
+        return
+    }
+    let boxRect = CGRect(
+        x: bounds.minX,
+        y: bounds.midY - editorCheckboxBoxSize / 2,
+        width: editorCheckboxBoxSize,
+        height: editorCheckboxBoxSize
+    )
+    if done {
+        context.addPath(CGPath(roundedRect: boxRect, cornerWidth: 5, cornerHeight: 5, transform: nil))
+        context.setFillColor(EditorTextColor(Color.ink).cgColor)
+        context.fillPath()
+        // チェックマーク (SF Symbols を使わず線で描き、iOS / macOS で同じ形にする)。
+        context.setStrokeColor(EditorTextColor(Color.inkPrimaryButtonText).cgColor)
+        context.setLineWidth(2)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        context.move(to: CGPoint(x: boxRect.minX + 4.5, y: boxRect.minY + 10))
+        context.addLine(to: CGPoint(x: boxRect.minX + 8, y: boxRect.minY + 13.5))
+        context.addLine(to: CGPoint(x: boxRect.minX + 14.5, y: boxRect.minY + 5.5))
+        context.strokePath()
+    } else {
+        context.addPath(
+            CGPath(
+                roundedRect: boxRect.insetBy(dx: 0.75, dy: 0.75),
+                cornerWidth: 4.25,
+                cornerHeight: 4.25,
+                transform: nil
+            )
+        )
+        context.setStrokeColor(EditorTextColor(Color.ink).withAlphaComponent(0.35).cgColor)
+        context.setLineWidth(1.5)
+        context.strokePath()
+    }
+}
+
+#if canImport(UIKit)
+
+extension EditorTextView: UIViewRepresentable {
+    func makeUIView(context: Context) -> UITextView {
+        // TextKit 2 スタックで生成する。layoutManager (TextKit 1) には触れず、
+        // 位置計算は textLayoutManager で行う (TextKit 1 への内部フォールバックを防ぐ)。
+        let textView = EditorUITextView(usingTextLayoutManager: true)
+        textView.delegate = context.coordinator
+        textView.backgroundColor = .clear
+        textView.textContainerInset = UIEdgeInsets(
+            top: editorTextInset.height,
+            left: editorTextInset.width,
+            bottom: editorTextInset.height,
+            right: editorTextInset.width
+        )
+        textView.textContainer.lineFragmentPadding = 0
+        textView.keyboardDismissMode = .interactive
+        // 記法や HTML の引用符・ハイフンが自動置換 (スマート引用符・スマートダッシュ) で壊れないようにする。
+        textView.smartQuotesType = .no
+        textView.smartDashesType = .no
+        textView.text = text
+        textView.onLayout = { [weak coordinator = context.coordinator] in
+            coordinator?.placeCheckboxes()
+        }
+        textView.onLayoutSizeChange = { [weak coordinator = context.coordinator] in
+            coordinator?.updateCheckboxes()
+        }
+        context.coordinator.textView = textView
+        context.coordinator.restyleAll()
+        textView.onWindowAttach = { [weak coordinator = context.coordinator] in
+            coordinator?.startEditingAtEnd()
+        }
+        return textView
+    }
+
+    func updateUIView(_ textView: UITextView, context: Context) {
+        context.coordinator.parent = self
+        // 自動ロック中 (RootPage が .disabled を適用し isEnabled が false) は編集とタップを止め、
+        // ロック画面の裏で本文が変わらないようにする。
+        if textView.isEditable != context.environment.isEnabled {
+            textView.isEditable = context.environment.isEnabled
+            textView.isUserInteractionEnabled = context.environment.isEnabled
+            if !context.environment.isEnabled {
+                textView.resignFirstResponder()
+            }
+        }
+        // IME 変換中 (markedTextRange != nil) は外部からの text 差し替えをしない (issue #86 と同じ理由)。
+        if textView.markedTextRange == nil, textView.text != text {
+            textView.text = text
+            // 差し替える前の位置で記録された取り消しを、新しい本文へ当てさせない。
+            textView.undoManager?.removeAllActions()
+            context.coordinator.restyleAll()
+        }
+        if context.coordinator.styledBodyFontSize != bodyFontSize {
+            context.coordinator.restyleAll()
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    /// テキストビューと markdown Binding・装飾・チェックボックスのオーバーレイをつなぐ。
+    final class Coordinator: NSObject, UITextViewDelegate {
+        /// 今の representable の値。更新のたびに差し替わる。
+        var parent: EditorTextView
+        /// 編集しているテキストビュー。
+        weak var textView: UITextView?
+        /// 現在の装飾が使っている文字の大きさ。設定「文字の大きさ」の変更を検知して引き直すための目印。
+        var styledBodyFontSize: CGFloat = 0
+        /// 直前の編集で文字が入った範囲。textViewDidChange で装飾を引き直す行の特定に使う。
+        var editedRange: NSRange?
+        /// 記法を生で見せている行の範囲。カーソル移動で隠し直す行の特定に使う。
+        var revealedLineRange = NSRange(location: 0, length: 0)
+        /// チェックボックスのオーバーレイ。行数の増減に合わせて使い回す。
+        var checkboxViews: [EditorCheckboxOverlayView] = []
+        /// チェックボックスを重ねる行。checkboxViews と先頭から対応する。
+        var boxes: [EditorChecklistBox] = []
+
+        // parent (representable の値) を後から差し替えるため memberwise ではなくカスタム init にする。
+        init(parent: EditorTextView) {
+            self.parent = parent
+        }
+
+        /// IME 変換中 (未確定) のテキストの範囲。変換中の行は装飾を引き直さない。
+        private var markedRange: NSRange? {
+            guard let textView, let markedTextRange = textView.markedTextRange else {
+                return nil
+            }
+            return NSRange(
+                location: textView.offset(from: textView.beginningOfDocument, to: markedTextRange.start),
+                length: textView.offset(from: markedTextRange.start, to: markedTextRange.end)
+            )
+        }
+
+        /// 日記の続きをすぐ書けるよう、本文の末尾へキャレットを置いてフォーカスする。
+        /// 自動ロック中は、ロック画面の裏へキー入力が届かないように何もしない。
+        func startEditingAtEnd() {
+            guard let textView, textView.isEditable else {
+                return
+            }
+            textView.selectedRange = NSRange(location: (textView.text as NSString).length, length: 0)
+            textView.becomeFirstResponder()
+        }
+
+        /// 本文全体の装飾を引き直す。開いた直後・本文の差し替え・文字の大きさの変更で使う。
+        func restyleAll() {
+            guard let textView else {
+                return
+            }
+            restyle(range: NSRange(location: 0, length: (textView.text as NSString).length))
+        }
+
+        /// range を含む行の装飾を引き直し、カーソル行の記録・チェックボックス・入力属性も追随させる。
+        private func restyle(range: NSRange) {
+            guard let textView else {
+                return
+            }
+            styledBodyFontSize = parent.bodyFontSize
+            editorRestyle(
+                textStorage: textView.textStorage,
+                range: range,
+                bodyFontSize: parent.bodyFontSize,
+                selectedRange: textView.selectedRange,
+                markedRange: markedRange
+            )
+            revealedLineRange = (textView.text as NSString).lineRange(for: clampedSelectedRange())
+            updateTypingAttributes()
+            updateCheckboxes()
+        }
+
+        /// 本文の長さに収めた選択範囲。装飾の引き直しの途中で選択が本文の外を指す瞬間があっても落ちないようにする。
+        private func clampedSelectedRange() -> NSRange {
+            guard let textView else {
+                return NSRange(location: 0, length: 0)
+            }
+            let length = (textView.text as NSString).length
+            let location = min(textView.selectedRange.location, length)
+            return NSRange(location: location, length: min(textView.selectedRange.length, length - location))
+        }
+
+        /// キャレットのある行の装飾を次の入力へも引き継ぐ。IME の変換中テキストが
+        /// (変換中は装飾を引き直さないため) 行の書体と違う書体で出るのを防ぐ。
+        private func updateTypingAttributes() {
+            guard let textView else {
+                return
+            }
+            let nsText = textView.text as NSString
+            let contentRange = editorLineContentRange(
+                lineRange: nsText.lineRange(for: clampedSelectedRange()),
+                text: nsText
+            )
+            textView.typingAttributes =
+                editorLineAttributes(
+                    lineText: nsText.substring(with: contentRange),
+                    lineRange: contentRange,
+                    bodyFontSize: parent.bodyFontSize,
+                    revealsSyntax: true
+                ).lineAttributes
+        }
+
+        /// チェックボックスを、カーソルの無いチェックリスト行に合わせて作り直す。位置は placeCheckboxes で決める。
+        func updateCheckboxes() {
+            guard let textView, let textLayoutManager = textView.textLayoutManager else {
+                return
+            }
+            boxes = editorChecklistBoxes(text: textView.text as NSString, selectedRange: textView.selectedRange)
+            for (index, box) in boxes.enumerated() {
+                if index >= checkboxViews.count {
+                    checkboxViews.append(EditorCheckboxOverlayView())
+                    textView.addSubview(checkboxViews[index])
+                }
+                checkboxViews[index].done = box.done
+                checkboxViews[index].itemText = box.itemText
+                checkboxViews[index].onToggle = { [weak self] in
+                    self?.toggleChecklistItem(syntaxRange: box.syntaxRange)
+                }
+                checkboxViews[index].setNeedsDisplay()
+            }
+            // 画面外の行は概算の高さで置かれ、置いた後に確定して位置が動く (iOS 26.5 で実測)。先に全体の配置を
+            // 確定させて動かないようにし、見えている文字も確定した位置に描き直させる。
+            textLayoutManager.ensureLayout(for: textLayoutManager.documentRange)
+            placeCheckboxes()
+            textView.setNeedsLayout()
+        }
+
+        /// チェックボックスを、今の配置での記法の位置に置く。配置が確定していない行のものは隠す。
+        func placeCheckboxes() {
+            guard let textView, let textLayoutManager = textView.textLayoutManager else {
+                return
+            }
+            for (index, view) in checkboxViews.enumerated() {
+                if index < boxes.count,
+                    let syntaxFrame = editorTextFrame(textLayoutManager: textLayoutManager, range: boxes[index].syntaxRange)
+                {
+                    view.isHidden = false
+                    view.frame = syntaxFrame.offsetBy(dx: textView.textContainerInset.left, dy: textView.textContainerInset.top)
+                } else {
+                    view.isHidden = true
+                }
+            }
+        }
+
+        /// チェックリスト行の「[ ]」⇔「[x]」を裏返す。文字数が変わらない置換のため、キャレットは動かさない。
+        func toggleChecklistItem(syntaxRange: NSRange) {
+            // 自動ロック中は、タップを受けない間も読み上げの操作 (accessibilityActivate) が届きうるため止める。
+            guard let textView, textView.isEditable else {
+                return
+            }
+            let nsText = textView.text as NSString
+            // 完了状態の文字は記法「- [x] 」の「[」の次 = 記法の先頭から3文字目。
+            let stateRange = NSRange(location: syntaxRange.location + 3, length: 1)
+            if NSMaxRange(stateRange) > nsText.length {
+                return
+            }
+            guard let start = textView.position(from: textView.beginningOfDocument, offset: stateRange.location),
+                let end = textView.position(from: textView.beginningOfDocument, offset: NSMaxRange(stateRange)),
+                let textRange = textView.textRange(from: start, to: end)
+            else {
+                return
+            }
+            // undo に乗る置換経路 (UITextInput.replace) を通し、置換後もキャレット位置を保つ。
+            let selectedTextRange = textView.selectedTextRange
+            textView.replace(textRange, withText: nsText.substring(with: stateRange).lowercased() == "x" ? " " : "x")
+            textView.selectedTextRange = selectedTextRange
+            parent.text = textView.text
+            restyle(range: stateRange)
+        }
+
+        // MARK: UITextViewDelegate
+
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText replacement: String) -> Bool {
+            // Windows 由来のクリップボード等の CRLF・CR は、markdown のソースを LF で保つため貼り付け時に揃える。
+            if replacement.contains("\r") {
+                if let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
+                    let end = textView.position(from: textView.beginningOfDocument, offset: NSMaxRange(range)),
+                    let textRange = textView.textRange(from: start, to: end)
+                {
+                    let normalized = Block.normalizingNewlines(text: replacement)
+                    textView.replace(textRange, withText: normalized)
+                    parent.text = textView.text
+                    restyle(range: NSRange(location: range.location, length: (normalized as NSString).length))
+                }
+                return false
+            }
+            editedRange = NSRange(location: range.location, length: (replacement as NSString).length)
+            return true
+        }
+
+        func textViewDidChange(_ textView: UITextView) {
+            parent.text = textView.text
+            // 編集で文字が入った範囲に加えてキャレット行も引き直す。行の途中の Return では
+            // 挿入された改行 (editedRange) の行だけでは分割後の後半行が漏れるため
+            // (IME の変換中の更新・確定は shouldChangeTextIn を通らないため editedRange が無いこともある)。
+            restyle(range: NSUnionRange(editedRange ?? clampedSelectedRange(), clampedSelectedRange()))
+            editedRange = nil
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            let lineRange = (textView.text as NSString).lineRange(for: clampedSelectedRange())
+            if lineRange != revealedLineRange {
+                // 記法を隠し直す行 (元のカーソル行) と生で見せる行 (今のカーソル行) をまとめて引き直す。
+                restyle(range: NSUnionRange(revealedLineRange, lineRange))
+            }
+        }
+
+        func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+            // 「すべてコピー」を編集メニューの末尾に置く (issue #100)。
+            UIMenu(
+                children: suggestedActions + [
+                    UIAction(title: String(localized: "Copy All"), image: UIImage(systemName: InkIcons.copyAll)) { _ in
+                        editorCopyDraftToPasteboard(draftMarkdown: textView.text, pasteboard: .general)
+                    }
+                ]
+            )
+        }
+    }
+}
+
+/// 配置の変化をコーディネータへ伝えるテキストビュー。
+final class EditorUITextView: UITextView {
+    /// 配置のたびに呼ばれる (大きさの変化・スクロール・行の高さの確定)。チェックボックスを行の位置に置き直すのに使う。
+    var onLayout: (() -> Void)?
+    /// 自身の大きさが変わった後の runloop で呼ばれる。幅が変わると行の折り返しと高さが変わるため、作り直しに使う。
+    var onLayoutSizeChange: (() -> Void)?
+    /// 画面を開いた時と、テンプレート一覧から戻った時に、window に付いた後で呼ばれる。
+    var onWindowAttach: (() -> Void)?
+    /// 前回レイアウト時の大きさ。スクロール (bounds の origin だけの変化) と区別する。
+    private var layoutedSize: CGSize = .zero
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        // 付いた直後に first responder にしてもキーボードが上がらないため、次の runloop で知らせる。
+        if window != nil {
+            DispatchQueue.main.async { [weak self] in
+                self?.onWindowAttach?()
+            }
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?()
+        if bounds.size != layoutedSize {
+            layoutedSize = bounds.size
+            // 配置の処理の最中に本文全体の配置を確定させないよう、次の runloop で知らせる (macOS では文字が消えた)。
+            DispatchQueue.main.async { [weak self] in
+                self?.onLayoutSizeChange?()
+            }
+        }
+    }
+}
+
+/// チェックリスト行の記法「- [ ] 」に重ねて描画するチェックボックス。タップで完了を裏返す。
+/// このビューがタッチを受け取るため、記法の上のタップでキャレットは動かない。
+/// VoiceOver には項目名をラベルに持つオン/オフのトグルとして公開する。
+final class EditorCheckboxOverlayView: UIView {
+    /// 項目が完了しているか。
+    var done: Bool = false {
+        didSet {
+            accessibilityTraits = done ? [.toggleButton, .selected] : [.toggleButton]
+        }
+    }
+    /// 押された時に呼ばれる。完了の状態を裏返すのは呼ばれた側が行う。
+    var onToggle: (() -> Void)?
+    /// 項目の本文。VoiceOver がどの項目のチェックボックスかを読み上げられるようにする。
+    var itemText: String = "" {
+        didSet {
+            accessibilityLabel = itemText
+        }
+    }
+
+    // タップの受け付け・透明背景・アクセシビリティの設定が必要なためカスタム init にする。
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        // 大きさは配置が確定した後に決まる。既定の伸縮では、決まる前に描いた絵が引き伸ばされる。
+        contentMode = .redraw
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap)))
+        isAccessibilityElement = true
+        accessibilityTraits = [.toggleButton]
+    }
+
+    // UIView のサブクラスに要求される。Storyboard からは使わない。
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    @objc private func handleTap() {
+        onToggle?()
+    }
+
+    override func accessibilityActivate() -> Bool {
+        onToggle?()
+        return true
+    }
+
+    override func draw(_ rect: CGRect) {
+        editorDrawCheckbox(context: UIGraphicsGetCurrentContext(), bounds: bounds, done: done)
+    }
+}
+
+#else
+
+extension EditorTextView: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSScrollView {
+        // TextKit 2 スタックで生成する。位置計算は textLayoutManager で行い、
+        // layoutManager (TextKit 1) には触れない (TextKit 1 への内部フォールバックを防ぐ)。
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.delegate = context.coordinator
+        textView.drawsBackground = false
+        textView.allowsUndo = true
+        // 装飾は NSAttributedString の属性で行うためリッチテキストにする。貼り付けで入った
+        // 外部の装飾は、編集のたびの行単位の引き直し (setAttributes) が上書きして正規化する。
+        textView.isRichText = true
+        textView.importsGraphics = false
+        // 「- [ ]」等の記法が自動置換 (スマート引用符・スマートダッシュ) で壊れないようにする。
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.textContainerInset = editorTextInset
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        textView.string = text
+        textView.onLayoutSizeChange = { [weak coordinator = context.coordinator] in
+            coordinator?.updateCheckboxes()
+        }
+        context.coordinator.textView = textView
+        context.coordinator.restyleAll()
+
+        let scrollView = NSScrollView()
+        scrollView.documentView = textView
+        scrollView.hasVerticalScroller = true
+        scrollView.drawsBackground = false
+        textView.onWindowAttach = { [weak coordinator = context.coordinator] in
+            coordinator?.startEditingAtEnd()
+            coordinator?.updateCheckboxes()
+        }
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.parent = self
+        guard let textView = scrollView.documentView as? NSTextView else {
+            return
+        }
+        // 自動ロック中 (RootPage が .disabled を適用し isEnabled が false) は編集と選択を止め、
+        // first responder も解放して、ロック画面の裏へ届くキー入力で本文が変わらないようにする。
+        if textView.isEditable != context.environment.isEnabled {
+            textView.isEditable = context.environment.isEnabled
+            textView.isSelectable = context.environment.isEnabled
+            if !context.environment.isEnabled, textView.window?.firstResponder === textView {
+                textView.window?.makeFirstResponder(nil)
+            }
+        }
+        // IME 変換中 (未確定テキストあり) は外部からの text 差し替えをしない (issue #86 と同じ理由)。
+        if !textView.hasMarkedText(), textView.string != text {
+            textView.string = text
+            // 差し替える前の位置で記録された取り消しを、新しい本文へ当てさせない。
+            context.coordinator.undoManager.removeAllActions()
+            context.coordinator.restyleAll()
+        }
+        if context.coordinator.styledBodyFontSize != bodyFontSize {
+            context.coordinator.restyleAll()
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    /// テキストビューと markdown Binding・装飾・チェックボックスのオーバーレイをつなぐ。
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        /// 今の representable の値。更新のたびに差し替わる。
+        var parent: EditorTextView
+        /// 編集しているテキストビュー。
+        weak var textView: NSTextView?
+        /// 本文の編集だけを記録する取り消しの履歴。標準では window の履歴を使うが、テンプレート一覧を開いて
+        /// window から外れている間も、本文の差し替えに合わせて消せるように持つ。
+        let undoManager = UndoManager()
+        /// 現在の装飾が使っている文字の大きさ。設定「文字の大きさ」の変更を検知して引き直すための目印。
+        var styledBodyFontSize: CGFloat = 0
+        /// 直前の編集で文字が入った範囲。textDidChange で装飾を引き直す行の特定に使う。
+        var editedRange: NSRange?
+        /// 記法を生で見せている行の範囲。カーソル移動で隠し直す行の特定に使う。
+        var revealedLineRange = NSRange(location: 0, length: 0)
+        /// チェックボックスのオーバーレイ。行数の増減に合わせて使い回す。
+        var checkboxViews: [EditorCheckboxOverlayView] = []
+
+        // parent (representable の値) を後から差し替えるため memberwise ではなくカスタム init にする。
+        init(parent: EditorTextView) {
+            self.parent = parent
+        }
+
+        /// IME 変換中 (未確定) のテキストの範囲。変換中の行は装飾を引き直さない。
+        private var markedRange: NSRange? {
+            guard let textView, textView.hasMarkedText() else {
+                return nil
+            }
+            return textView.markedRange()
+        }
+
+        /// 日記の続きをすぐ書けるよう、本文の末尾へキャレットを置いてフォーカスする。
+        /// 自動ロック中は、ロック画面の裏へキー入力が届かないように何もしない。
+        func startEditingAtEnd() {
+            guard let textView, textView.isEditable else {
+                return
+            }
+            textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
+            textView.window?.makeFirstResponder(textView)
+        }
+
+        /// 本文全体の装飾を引き直す。開いた直後・本文の差し替え・文字の大きさの変更で使う。
+        func restyleAll() {
+            guard let textView else {
+                return
+            }
+            restyle(range: NSRange(location: 0, length: (textView.string as NSString).length))
+        }
+
+        /// range を含む行の装飾を引き直し、カーソル行の記録・チェックボックス・入力属性も追随させる。
+        private func restyle(range: NSRange) {
+            guard let textView, let textStorage = textView.textStorage else {
+                return
+            }
+            styledBodyFontSize = parent.bodyFontSize
+            editorRestyle(
+                textStorage: textStorage,
+                range: range,
+                bodyFontSize: parent.bodyFontSize,
+                selectedRange: textView.selectedRange(),
+                markedRange: markedRange
+            )
+            revealedLineRange = (textView.string as NSString).lineRange(for: clampedSelectedRange())
+            updateTypingAttributes()
+            updateCheckboxes()
+        }
+
+        /// 本文の長さに収めた選択範囲。装飾の引き直しの途中で選択が本文の外を指す瞬間があっても落ちないようにする。
+        private func clampedSelectedRange() -> NSRange {
+            guard let textView else {
+                return NSRange(location: 0, length: 0)
+            }
+            let length = (textView.string as NSString).length
+            let location = min(textView.selectedRange().location, length)
+            return NSRange(location: location, length: min(textView.selectedRange().length, length - location))
+        }
+
+        /// キャレットのある行の装飾を次の入力へも引き継ぐ。IME の変換中テキストが
+        /// (変換中は装飾を引き直さないため) 行の書体と違う書体で出るのを防ぐ。
+        private func updateTypingAttributes() {
+            guard let textView else {
+                return
+            }
+            let nsText = textView.string as NSString
+            let contentRange = editorLineContentRange(
+                lineRange: nsText.lineRange(for: clampedSelectedRange()),
+                text: nsText
+            )
+            textView.typingAttributes =
+                editorLineAttributes(
+                    lineText: nsText.substring(with: contentRange),
+                    lineRange: contentRange,
+                    bodyFontSize: parent.bodyFontSize,
+                    revealsSyntax: true
+                ).lineAttributes
+        }
+
+        /// チェックボックスのオーバーレイを、カーソルの無いチェックリスト行の記法の位置へ並べ直す。
+        func updateCheckboxes() {
+            guard let textView, let textLayoutManager = textView.textLayoutManager else {
+                return
+            }
+            textView.layoutSubtreeIfNeeded()
+            // 画面外の行は概算の高さで置かれるため、チェックボックスの位置を求める前に全体の配置を確定させる。
+            textLayoutManager.ensureLayout(for: textLayoutManager.documentRange)
+            let boxes = editorChecklistBoxes(text: textView.string as NSString, selectedRange: textView.selectedRange())
+            for (index, box) in boxes.enumerated() {
+                let view: EditorCheckboxOverlayView
+                if index < checkboxViews.count {
+                    view = checkboxViews[index]
+                } else {
+                    view = EditorCheckboxOverlayView()
+                    checkboxViews.append(view)
+                    textView.addSubview(view)
+                }
+                if let syntaxFrame = editorTextFrame(textLayoutManager: textLayoutManager, range: box.syntaxRange) {
+                    view.isHidden = false
+                    view.frame = syntaxFrame.offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
+                } else {
+                    view.isHidden = true
+                }
+                view.done = box.done
+                view.itemText = box.itemText
+                view.onToggle = { [weak self] in
+                    self?.toggleChecklistItem(syntaxRange: box.syntaxRange)
+                }
+                view.needsDisplay = true
+            }
+            for extraView in checkboxViews.dropFirst(boxes.count) {
+                extraView.isHidden = true
+            }
+        }
+
+        /// チェックリスト行の「[ ]」⇔「[x]」を裏返す。文字数が変わらない置換のため、キャレットは動かさない。
+        func toggleChecklistItem(syntaxRange: NSRange) {
+            guard let textView else {
+                return
+            }
+            let nsText = textView.string as NSString
+            // 完了状態の文字は記法「- [x] 」の「[」の次 = 記法の先頭から3文字目。
+            let stateRange = NSRange(location: syntaxRange.location + 3, length: 1)
+            if NSMaxRange(stateRange) > nsText.length {
+                return
+            }
+            let replacement = nsText.substring(with: stateRange).lowercased() == "x" ? " " : "x"
+            // undo に乗る標準の置換経路 (shouldChangeText → 置換 → didChangeText) を通す。
+            if textView.shouldChangeText(in: stateRange, replacementString: replacement) {
+                textView.textStorage?.replaceCharacters(in: stateRange, with: replacement)
+                textView.didChangeText()
+            }
+        }
+
+        // MARK: NSTextViewDelegate
+
+        /// テキストビューの編集を記録する履歴として、Coordinator が持つ undoManager を返す。
+        func undoManager(for view: NSTextView) -> UndoManager? {
+            undoManager
+        }
+
+        func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
+            // Windows 由来のクリップボード等の CRLF・CR は、markdown のソースを LF で保つため貼り付け時に揃える。
+            if let replacementString, replacementString.contains("\r") {
+                let normalized = Block.normalizingNewlines(text: replacementString)
+                if textView.shouldChangeText(in: affectedCharRange, replacementString: normalized) {
+                    textView.textStorage?.replaceCharacters(in: affectedCharRange, with: normalized)
+                    textView.didChangeText()
+                }
+                return false
+            }
+            editedRange = NSRange(location: affectedCharRange.location, length: ((replacementString ?? "") as NSString).length)
+            return true
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard let textView else {
+                return
+            }
+            parent.text = textView.string
+            // 編集で文字が入った範囲に加えてキャレット行も引き直す。行の途中の Return では
+            // 挿入された改行 (editedRange) の行だけでは分割後の後半行が漏れるため
+            // (IME の変換中の更新・確定は shouldChangeTextIn を通らない場合があるため editedRange が無いこともある)。
+            restyle(range: NSUnionRange(editedRange ?? clampedSelectedRange(), clampedSelectedRange()))
+            editedRange = nil
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let textView else {
+                return
+            }
+            let lineRange = (textView.string as NSString).lineRange(for: clampedSelectedRange())
+            if lineRange != revealedLineRange {
+                // 記法を隠し直す行 (元のカーソル行) と生で見せる行 (今のカーソル行) をまとめて引き直す。
+                restyle(range: NSUnionRange(revealedLineRange, lineRange))
+            }
+        }
+    }
+}
+
+/// 右クリックメニューへ「すべてコピー」を足し、レイアウトの変化をコーディネータへ伝えるテキストビュー。
+final class EditorNSTextView: NSTextView {
+    /// 自身の大きさが変わった後の runloop で呼ばれる。チェックボックスの並べ直しに使う。
+    var onLayoutSizeChange: (() -> Void)?
+    /// 画面を開いた時と、テンプレート一覧から戻った時に、window に付いた後で呼ばれる。
+    /// 一覧を開いている間に本文や幅が変わることがあるため、チェックボックスの並べ直しにも使う。
+    var onWindowAttach: (() -> Void)?
+    /// 前回レイアウト時の大きさ。大きさが変わった時だけ通知するための目印。
+    private var layoutedSize: CGSize = .zero
+
+    override func layout() {
+        super.layout()
+        if frame.size != layoutedSize {
+            layoutedSize = frame.size
+            // 配置の処理の最中に本文全体の配置を確定させると、本文の文字が描かれなくなった (macOS 26.6 で実測)。
+            // 配置が終わった次の runloop で並べ直し、見えている範囲を描き直させる。
+            DispatchQueue.main.async { [weak self] in
+                self?.onLayoutSizeChange?()
+                self?.needsLayout = true
+                self?.needsDisplay = true
+            }
+        }
+    }
+
+    /// 変換中の文字が変わるたびに delegate へ知らせ、編集中の本文にも入れる。知らせないと、変換中に
+    /// テンプレート一覧を開いた時や自動ロックがかかった時に、変換中の文字が本文に残らない。
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: self))
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        // テンプレート一覧を開くと window から外れる。変換中の文字を残したまま外れると、変換中は本文を
+        // 差し替えない決まりのため、選んだテンプレートの本文が入らない。外れる前に変換を確定させる。
+        if newWindow == nil, hasMarkedText() {
+            unmarkText()
+            inputContext?.discardMarkedText()
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // 付いた直後は幅が確定しておらず first responder にもできないため、次の runloop で知らせる。
+        if window != nil {
+            DispatchQueue.main.async { [weak self] in
+                self?.onWindowAttach?()
+            }
+        }
+    }
+
+    /// 標準の子要素に、表示中のチェックボックスを足して返す。NSTextView は重ねたビューを子要素に含めず
+    /// (macOS 26.6 で実測)、足さないと VoiceOver からチェックボックスに届かない。
+    override func accessibilityChildren() -> [Any]? {
+        (super.accessibilityChildren() ?? [])
+            + subviews.filter { $0 is EditorCheckboxOverlayView && !$0.isHidden }
+    }
+
+    /// 選択範囲のコピー・切り取り・ドラッグで書き出す形式。記法を隠すための装飾 (透明な文字など) を
+    /// ほかのアプリへ渡さないよう、markdown のプレーンテキストだけにする。
+    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        [.string]
+    }
+
+    /// 選択範囲の markdown を pboard へ書き込む。標準の実装は、書き出す形式を上のプレーンテキストだけにすると
+    /// 何も書き込まない (macOS 26.6 で実測) ため、ここで書き込む。
+    override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        let selectedMarkdown =
+            selectedRanges
+            .map { (string as NSString).substring(with: $0.rangeValue) }
+            .joined(separator: "\n")
+        if selectedMarkdown.isEmpty {
+            return false
+        }
+        pboard.declareTypes([.string], owner: nil)
+        return pboard.setString(selectedMarkdown, forType: .string)
+    }
+
+    override func paste(_ sender: Any?) {
+        // 「すべてコピー」はプレーンテキスト (markdown) とリッチテキストの2表現を書き込む。
+        // isRichText の NSTextView は RTF を選ぶが、RTF は記法を落とした表示用の文字列のため、
+        // 貼り付けると markdown ソースとして再解釈できなくなる。貼り付けは常にプレーンを使う。
+        pasteAsPlainText(sender)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        // 「すべてコピー」を OS のテキスト編集メニューの末尾に足す (issue #100)。
+        let menu = super.menu(for: event)
+        menu?.addItem(.separator())
+        let copyAllItem = NSMenuItem(title: String(localized: "Copy All"), action: #selector(copyAllFromMenu(_:)), keyEquivalent: "")
+        copyAllItem.target = self
+        menu?.addItem(copyAllItem)
+        return menu
+    }
+
+    /// 右クリックメニューの「すべてコピー」。本文全体を markdown とリッチテキストの2表現でコピーする。
+    @objc private func copyAllFromMenu(_ sender: NSMenuItem) {
+        editorCopyDraftToPasteboard(draftMarkdown: string, pasteboard: .general)
+    }
+}
+
+/// チェックリスト行の記法「- [ ] 」に重ねて描画するチェックボックス。クリックで完了を裏返す。
+/// このビューがクリックを受け取るため、記法の上のクリックでキャレットは動かない。
+/// VoiceOver には項目名をラベルに持つチェックボックスとして公開する。
+final class EditorCheckboxOverlayView: NSView {
+    /// 項目が完了しているか。
+    var done: Bool = false
+    /// 押された時に呼ばれる。完了の状態を裏返すのは呼ばれた側が行う。
+    var onToggle: (() -> Void)?
+    /// 項目の本文。VoiceOver がどの項目のチェックボックスかを読み上げられるようにする。
+    var itemText: String = ""
+
+    // テキストビュー (flipped) と同じ座標系で frame を扱うため上下反転にする。
+    override var isFlipped: Bool {
+        true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        editorDrawCheckbox(context: NSGraphicsContext.current?.cgContext, bounds: bounds, done: done)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onToggle?()
+    }
+
+    override func isAccessibilityElement() -> Bool {
+        true
+    }
+
+    override func accessibilityRole() -> NSAccessibility.Role? {
+        .checkBox
+    }
+
+    override func accessibilityLabel() -> String? {
+        itemText
+    }
+
+    override func accessibilityValue() -> Any? {
+        done ? 1 : 0
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onToggle?()
+        return true
+    }
+}
+
+#endif

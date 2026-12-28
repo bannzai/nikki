@@ -425,16 +425,6 @@
         }
       }
     },
-    "Copy": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "コピー"
-          }
-        }
-      }
-    },
     "Copy All": {
       "localizations": {
         "ja": {

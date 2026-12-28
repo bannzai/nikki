@@ -10,17 +10,22 @@ import AppKit
 #if canImport(UIKit)
 /// コピーのリッチテキスト表現に使うプラットフォームのフォント型。
 private typealias EditorCopyFont = UIFont
+/// コピーの書き込み先に使うプラットフォームのペーストボード型。
+typealias EditorCopyPasteboard = UIPasteboard
 #else
 /// コピーのリッチテキスト表現に使うプラットフォームのフォント型。
 private typealias EditorCopyFont = NSFont
+/// コピーの書き込み先に使うプラットフォームのペーストボード型。
+typealias EditorCopyPasteboard = NSPasteboard
 #endif
 
-/// ブロック列を markdown のプレーンテキストとリッチテキストの2表現でペーストボードへ書き込む。
+/// 編集中の本文全体を、markdown のプレーンテキストとリッチテキストの2表現でペーストボードへ書き込む。
+/// どちらにも、日記へ保存する時と同じく、書き終えていない空のブロックは含めない。
 /// markdown を扱えるペースト先には「## 」「- [ ] 」の記法付きテキストとして、リッチテキストを
 /// 扱えるペースト先には見出しサイズ・チェックボックスが反映された形で貼れるようにする(issue #100)。
-func editorCopyBlocksToPasteboard(blocks: [Block]) {
-    let markdown = Block.markdown(blocks: blocks)
-    let attributed = editorCopyAttributedString(blocks: blocks)
+func editorCopyDraftToPasteboard(draftMarkdown: String, pasteboard: EditorCopyPasteboard) {
+    let markdown = editorBodyMarkdown(draftMarkdown: draftMarkdown)
+    let attributed = editorCopyAttributedString(blocks: Block.blocks(fromMarkdown: markdown))
     let rtfData = try? attributed.data(
         from: NSRange(location: 0, length: attributed.length),
         documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
@@ -31,13 +36,13 @@ func editorCopyBlocksToPasteboard(blocks: [Block]) {
     if let rtfData {
         item[UTType.rtf.identifier] = rtfData
     }
-    UIPasteboard.general.items = [item]
+    pasteboard.items = [item]
     #else
-    NSPasteboard.general.clearContents()
+    pasteboard.clearContents()
     if let rtfData {
-        NSPasteboard.general.setData(rtfData, forType: .rtf)
+        pasteboard.setData(rtfData, forType: .rtf)
     }
-    NSPasteboard.general.setString(markdown, forType: .string)
+    pasteboard.setString(markdown, forType: .string)
     #endif
 }
 
@@ -83,46 +88,4 @@ func editorCopyAttributedString(blocks: [Block]) -> NSAttributedString {
         }
     }
     return result
-}
-
-/// 本文全体をコピーするメニュー項目。ブロックのメニューと、本文の余白のメニュー
-/// (editorCopyAllContextMenu)の両方に置く。
-struct EditorCopyAllButton: View {
-    /// 編集中の本文ブロック列。
-    let blocks: [Block]
-
-    var body: some View {
-        Button {
-            // 書き終えていない空のブロックは、日記への書き戻し(withoutEmptyText)と同様にコピーへ含めない。
-            editorCopyBlocksToPasteboard(blocks: blocks.withoutEmptyText)
-        } label: {
-            Label("Copy All", systemImage: InkIcons.copyAll)
-        }
-    }
-}
-
-extension View {
-    /// 長押し(iOS)・右クリック(macOS)のメニューから、このブロックまたは本文全体をコピーできるようにする。
-    /// メニューの動作はブロックの種類によらず同じため、種類ごとのコンポーネントではなく共通のモディファイアにする。
-    func editorBlockCopyContextMenu(block: Block, blocks: [Block]) -> some View {
-        // ブロックの透明な余白でもメニューが開くよう、行の矩形全体を判定領域にする。
-        contentShape(Rectangle())
-            .contextMenu {
-                Button {
-                    editorCopyBlocksToPasteboard(blocks: [block])
-                } label: {
-                    Label("Copy", systemImage: InkIcons.copy)
-                }
-                EditorCopyAllButton(blocks: blocks)
-            }
-    }
-
-    /// 本文の余白(ブロックの外)のメニューから本文全体をコピーできるようにする。
-    /// macOS の見出し・段落は入力欄が行の全幅を占め、入力欄の上の右クリックは OS のテキスト編集
-    /// メニューになるため、テキストのブロックしか無い日記でもコピーへ到達できる場所として用意する。
-    func editorCopyAllContextMenu(blocks: [Block]) -> some View {
-        contextMenu {
-            EditorCopyAllButton(blocks: blocks)
-        }
-    }
 }
