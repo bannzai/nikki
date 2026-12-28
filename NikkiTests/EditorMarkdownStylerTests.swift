@@ -128,8 +128,8 @@ struct EditorMarkdownStylerTests {
         #expect(attributes.syntaxRange == nil)
     }
 
-    @Test("カーソルの無い html 行は文字を隠し、カードの高さを持つ", arguments: ["<img alt=\"夕焼け\">", "<details><summary>病院メモ</summary></details>"])
-    func htmlLineReservesCardHeightWithoutCursor(lineText: String) throws {
+    @Test("カーソルの無い html 行は文字を隠し、カードの高さを持つ", arguments: [("<img alt=\"夕焼け\">", 162), ("<details><summary>病院メモ</summary></details>", 60)])
+    func htmlLineReservesCardHeightWithoutCursor(lineText: String, lineHeight: CGFloat) throws {
         let attributes = editorLineAttributes(
             lineText: lineText,
             lineRange: NSRange(location: 0, length: (lineText as NSString).length),
@@ -139,7 +139,7 @@ struct EditorMarkdownStylerTests {
         #expect(attributes.lineAttributes[.foregroundColor] as? EditorTextColor == EditorTextColor.clear)
         #expect(
             try #require(attributes.lineAttributes[.paragraphStyle] as? NSParagraphStyle).minimumLineHeight
-                == editorHTMLCardLineHeight(lineText: lineText)
+                == lineHeight
         )
     }
 

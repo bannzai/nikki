@@ -158,7 +158,9 @@ func editorLineAttributes(
         )
     case .html:
         if !revealsSyntax {
-            // 文字は残したまま、透明かつ極小フォントにして折り返さないようにし、カードの高さを行に持たせる。
+            // 文字は残したまま透明かつ極小フォントにし、カードの高さを行に持たせる。長い行 (画像を直接書いた行など) が
+            // 折り返すと、折り返した数だけ高さが増えるため、折り返さない。
+            paragraphStyle.lineBreakMode = .byClipping
             paragraphStyle.minimumLineHeight = editorHTMLCardLineHeight(lineText: lineText)
             paragraphStyle.maximumLineHeight = paragraphStyle.minimumLineHeight
             return EditorLineAttributes(
@@ -223,7 +225,7 @@ func editorLineContentRange(lineRange: NSRange, text: NSString) -> NSRange {
     return NSRange(location: lineRange.location, length: contentsEnd - lineRange.location)
 }
 
-/// range を含む行範囲の装飾を引き直す。文字は一切変更せず、属性だけを貼り直す。
+/// range を含む段落の装飾を引き直す。文字は一切変更せず、属性だけを貼り直す。
 /// IME 変換中の行 (markedRange と交差する行) は、変換中テキストの下線などの属性を壊さないよう触らない。
 func editorRestyle(
     textStorage: NSTextStorage,
@@ -234,7 +236,7 @@ func editorRestyle(
 ) {
     let nsText = textStorage.string as NSString
     let clampedLocation = min(max(0, range.location), nsText.length)
-    let styleRange = nsText.lineRange(
+    let styleRange = nsText.paragraphRange(
         for: NSRange(
             location: clampedLocation,
             length: min(max(0, range.length), nsText.length - clampedLocation)
@@ -251,15 +253,14 @@ func editorRestyle(
             continue
         }
         let contentRange = editorLineContentRange(lineRange: lineRange, text: nsText)
+        let lineText = nsText.substring(with: contentRange)
         let attributes = editorLineAttributes(
-            lineText: nsText.substring(with: contentRange),
+            lineText: lineText,
             lineRange: contentRange,
             bodyFontSize: bodyFontSize,
-            revealsSyntax: editorLineRevealsSyntax(
-                lineRange: lineRange,
-                selectedRange: selectedRange,
-                text: nsText
-            )
+            revealsSyntax: editorLineStyle(lineText: lineText) == .html
+                ? editorHTMLLineRevealsSource(lineRange: lineRange, selectedRange: selectedRange, text: nsText)
+                : editorLineRevealsSyntax(lineRange: lineRange, selectedRange: selectedRange, text: nsText)
         )
         // 行末の改行にも行の属性を与え、行の高さと段落スタイルを行全体で一貫させる。
         textStorage.setAttributes(attributes.lineAttributes, range: lineRange)

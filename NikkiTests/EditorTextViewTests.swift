@@ -256,7 +256,7 @@ struct EditorTextViewTests {
         )
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
-        let textView = try #require(editorTextView(in: window))
+        let textView = try #require(editorTextView(rootView: window))
         textView.selectedRange = NSRange(location: 8, length: 0)
         textView.insertText("\n")
         #expect(source.markdown == "- [ ] 麦茶\n- [ ] ")
@@ -265,9 +265,9 @@ struct EditorTextViewTests {
         window.isHidden = true
     }
 
-    /// view の下にあるエディタのテキストビュー。無い時は nil を返す。
-    private func editorTextView(in view: UIView) -> EditorUITextView? {
-        view as? EditorUITextView ?? view.subviews.lazy.compactMap { editorTextView(in: $0) }.first
+    /// rootView の下にあるエディタのテキストビュー。無い時は nil を返す。
+    private func editorTextView(rootView: UIView) -> EditorUITextView? {
+        rootView as? EditorUITextView ?? rootView.subviews.lazy.compactMap { editorTextView(rootView: $0) }.first
     }
 
     @Test("続けた項目の取り消しとやり直しが、本文に反映される")
@@ -363,6 +363,45 @@ struct EditorTextViewTests {
             card: try #require(editorHTMLCards(text: editing.textView.text as NSString, selectedRange: editing.textView.selectedRange).first)
         )
         #expect(editing.source.markdown == "<details open><summary>メモ</summary></details>\n朝")
+    }
+
+    @Test("カードの行を消すと、残ったカードの操作は残った行に効き、余ったカードは隠れる")
+    func remainingCardActsOnItsOwnLine() {
+        let editing = Editing(markdown: "<img alt=\"夕焼け\">\n<details><summary>メモ</summary></details>\n朝", caretLocation: 58)
+        editing.textView.selectedRange = NSRange(location: 0, length: 16)
+        editing.textView.deleteBackward()
+        editing.textView.selectedRange = NSRange(location: 42, length: 0)
+        editing.coordinator.textViewDidChangeSelection(editing.textView)
+        #expect(editing.source.markdown == "<details><summary>メモ</summary></details>\n朝")
+        #expect(editing.coordinator.cardControllers.map(\.view.isHidden) == [false, true])
+        editing.coordinator.cardControllers[0].rootView.onToggle()
+        #expect(editing.source.markdown == "<details open><summary>メモ</summary></details>\n朝")
+        editing.coordinator.cardControllers[0].rootView.onEdit()
+        #expect(editing.textView.selectedRange == NSRange(location: 45, length: 0))
+    }
+
+    @Test("変換中とロック中は、カードを押しても本文とキャレットが変わらない")
+    func cardIsIgnoredWhileComposingOrLocked() {
+        let editing = Editing(markdown: "<details><summary>メモ</summary></details>\n朝", caretLocation: 42)
+        editing.textView.setMarkedText("さくら", selectedRange: NSRange(location: 3, length: 0))
+        editing.coordinator.cardControllers[0].rootView.onToggle()
+        editing.coordinator.cardControllers[0].rootView.onEdit()
+        #expect(editing.textView.markedTextRange != nil)
+        #expect(editing.textView.text == "<details><summary>メモ</summary></details>\n朝さくら")
+        #expect(editing.textView.selectedRange == NSRange(location: 45, length: 0))
+        editing.textView.unmarkText()
+        editing.textView.isEditable = false
+        editing.coordinator.cardControllers[0].rootView.onEdit()
+        #expect(editing.textView.selectedRange == NSRange(location: 45, length: 0))
+    }
+
+    @Test("とても長い img の行も、カード 1 枚分の高さに収まる")
+    func longHTMLLineDoesNotWrap() {
+        let editing = Editing(
+            markdown: "<img alt=\"写真\" src=\"" + String(repeating: "A", count: 50_000) + "\">\n朝",
+            caretLocation: 50_023
+        )
+        #expect(editing.textView.caretRect(for: editing.textView.endOfDocument).minY < 200)
     }
 
     @Test("CRLF と CR の入った文字を入れると、LF にそろう")
@@ -561,7 +600,7 @@ struct EditorTextViewTests {
         window.isReleasedWhenClosed = false
         window.contentView = hostingView
         hostingView.layoutSubtreeIfNeeded()
-        let textView = try #require(editorTextView(in: hostingView))
+        let textView = try #require(editorTextView(rootView: hostingView))
         textView.setSelectedRange(NSRange(location: 8, length: 0))
         textView.insertNewline(nil)
         #expect(markdown == "- [ ] 麦茶\n- [ ] ")
@@ -569,9 +608,9 @@ struct EditorTextViewTests {
         #expect(markdown == "- [ ] 麦茶\n- [x] ")
     }
 
-    /// view の下にあるエディタのテキストビュー。無い時は nil を返す。
-    private func editorTextView(in view: NSView) -> EditorNSTextView? {
-        view as? EditorNSTextView ?? view.subviews.lazy.compactMap { editorTextView(in: $0) }.first
+    /// rootView の下にあるエディタのテキストビュー。無い時は nil を返す。
+    private func editorTextView(rootView: NSView) -> EditorNSTextView? {
+        rootView as? EditorNSTextView ?? rootView.subviews.lazy.compactMap { editorTextView(rootView: $0) }.first
     }
 
     @Test(
@@ -645,6 +684,40 @@ struct EditorTextViewTests {
             card: try #require(editorHTMLCards(text: markdown as NSString, selectedRange: textView.selectedRange()).last)
         )
         #expect(markdown == "<img alt=\"夕焼け\">\n<details open><summary>メモ</summary></details>\n朝")
+    }
+
+    @Test("カードの行を消すと、残ったカードの操作は残った行に効く。変換中は変わらない")
+    func remainingCardActsOnItsOwnLine() {
+        var markdown = "<img alt=\"夕焼け\">\n<details><summary>メモ</summary></details>\n朝"
+        let coordinator = EditorTextView.Coordinator(
+            parent: EditorTextView(text: Binding(get: { markdown }, set: { markdown = $0 }), bodyFontSize: 15)
+        )
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.frame = NSRect(x: 0, y: 0, width: 375, height: 600)
+        textView.string = markdown
+        textView.delegate = coordinator
+        coordinator.textView = textView
+        textView.setSelectedRange(NSRange(location: 58, length: 0))
+        coordinator.restyleAll()
+        textView.setSelectedRange(NSRange(location: 0, length: 16))
+        textView.deleteBackward(nil)
+        textView.setSelectedRange(NSRange(location: 42, length: 0))
+        #expect(coordinator.cardViews.map(\.isHidden) == [false, true])
+        textView.setMarkedText(
+            "さくら",
+            selectedRange: NSRange(location: 3, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0)
+        )
+        coordinator.cardViews[0].rootView.onToggle()
+        coordinator.cardViews[0].rootView.onEdit()
+        #expect(textView.string == "<details><summary>メモ</summary></details>\n朝さくら")
+        #expect(textView.selectedRange() == NSRange(location: 45, length: 0))
+        textView.unmarkText()
+        coordinator.cardViews[0].rootView.onToggle()
+        #expect(markdown == "<details open><summary>メモ</summary></details>\n朝さくら")
+        coordinator.cardViews[0].rootView.onEdit()
+        #expect(textView.selectedRange() == NSRange(location: 45, length: 0))
+        #expect(coordinator.cardViews.allSatisfy(\.isHidden))
     }
 
     @Test("Return での継続と切り替えを、取り消しとやり直しで行き来できる")

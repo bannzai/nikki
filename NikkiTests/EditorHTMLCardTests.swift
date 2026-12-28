@@ -1,6 +1,12 @@
 import Foundation
 import Testing
 
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
+
 @testable import Nikki
 
 /// img・details の行に重ねるカードの列挙と、開閉の書き換えを検証する。
@@ -19,12 +25,31 @@ struct EditorHTMLCardTests {
         #expect(editorHTMLCards(text: "", selectedRange: NSRange(location: 0, length: 0)).isEmpty)
     }
 
-    @Test("行の範囲は、どの改行の文字も含まない", arguments: ["\n", "\r\n", "\u{2028}", "\u{2029}"])
+    @Test("行の範囲は、どの改行の文字も含まない", arguments: ["\n", "\r\n", "\u{2029}"])
     func cardRangeExcludesNewline(newline: String) {
         #expect(
             editorHTMLCards(text: "<img alt=\"a\">\(newline)朝" as NSString, selectedRange: NSRange(location: 15, length: 0)).first?.lineRange
                 == NSRange(location: 0, length: 13)
         )
+    }
+
+    @Test("U+2028 で区切られた行は、カードにせず HTML のまま見せる")
+    func lineSeparatedHTMLStaysSource() throws {
+        let text = "朝\u{2028}<img alt=\"a\">\n<img alt=\"b\">\n夜"
+        #expect(
+            editorHTMLCards(text: text as NSString, selectedRange: NSRange(location: 0, length: 0)).map(\.lineText)
+                == ["<img alt=\"b\">"]
+        )
+        let textStorage = NSTextStorage(string: text)
+        editorRestyle(
+            textStorage: textStorage,
+            range: NSRange(location: 0, length: textStorage.length),
+            bodyFontSize: 15,
+            selectedRange: NSRange(location: 0, length: 0),
+            markedRange: nil
+        )
+        #expect(textStorage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? EditorTextColor != .clear)
+        #expect(textStorage.attribute(.foregroundColor, at: 16, effectiveRange: nil) as? EditorTextColor == .clear)
     }
 
     @Test(
@@ -48,6 +73,16 @@ struct EditorHTMLCardTests {
         #expect(
             editorDetailsToggleEdit(card: card, selectedRange: NSRange(location: 1, length: 0))?.selectedRange
                 == NSRange(location: 1, length: 0)
+        )
+    }
+
+    @Test("開始タグの閉じていない details の行は、開閉しない")
+    func unclosedDetailsIsNotToggled() {
+        #expect(
+            editorDetailsToggleEdit(
+                card: EditorHTMLCard(lineRange: NSRange(location: 0, length: 18), lineText: "<details class=\"a\""),
+                selectedRange: NSRange(location: 0, length: 0)
+            ) == nil
         )
     }
 

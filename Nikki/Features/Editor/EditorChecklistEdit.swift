@@ -65,8 +65,16 @@ func editorReturnEdit(text: NSString, selectedRange: NSRange) -> EditorTextEdit?
 /// 全部が完了なら未完了に戻す。複数行を選んだ時の空行と、img・details の行は変えない。
 /// 変える行が無い時は nil を返す。
 func editorChecklistToggleEdit(text: NSString, selectedRange: NSRange) -> EditorTextEdit? {
-    let targetRange = editorLineContentRange(lineRange: text.lineRange(for: selectedRange), text: text)
-    let lineTexts = text.substring(with: targetRange).components(separatedBy: .newlines)
+    let selectedLineRange = text.lineRange(for: selectedRange)
+    let targetRange = editorLineContentRange(lineRange: selectedLineRange, text: text)
+    var lineRanges: [NSRange] = []
+    repeat {
+        lineRanges.append(
+            text.lineRange(for: NSRange(location: lineRanges.last.map(NSMaxRange) ?? selectedLineRange.location, length: 0))
+        )
+    } while lineRanges.last.map(NSMaxRange) ?? 0 < NSMaxRange(selectedLineRange)
+    let contentRanges = lineRanges.map { editorLineContentRange(lineRange: $0, text: text) }
+    let lineTexts = contentRanges.map { text.substring(with: $0) }
     let lineStyles = lineTexts.map { editorLineStyle(lineText: $0) }
 
     /// index の行が、チェックボックスを付ける対象か。
@@ -90,7 +98,6 @@ func editorChecklistToggleEdit(text: NSString, selectedRange: NSRange) -> Editor
     var replacement = ""
     var newSelectionStart = selectedRange.location
     var newSelectionEnd = NSMaxRange(selectedRange)
-    var lineLocation = targetRange.location
     for (index, lineText) in lineTexts.enumerated() {
         if addsCheckbox(index: index) {
             // 「- 」で始まる箇条書きは、行頭の「- 」をチェックボックスの記法の一部として使う。
@@ -98,7 +105,7 @@ func editorChecklistToggleEdit(text: NSString, selectedRange: NSRange) -> Editor
             let inserted = String(Block.uncheckedPrefix.dropFirst(keptPrefix.count))
             replacement += keptPrefix + inserted + lineText.dropFirst(keptPrefix.count)
             // 文字を足した位置より後ろにあるキャレット・選択の端は、足した文字の分だけ後ろへずらす。
-            let insertedLocation = lineLocation + keptPrefix.utf16.count
+            let insertedLocation = contentRanges[index].location + keptPrefix.utf16.count
             if selectedRange.location >= insertedLocation {
                 newSelectionStart += inserted.utf16.count
             }
@@ -111,11 +118,14 @@ func editorChecklistToggleEdit(text: NSString, selectedRange: NSRange) -> Editor
         } else {
             replacement += lineText
         }
-        lineLocation += lineText.utf16.count
         // LF 以外の改行 (U+2028 等) も、元の文字のまま残す。
-        if lineLocation < NSMaxRange(targetRange) {
-            replacement += text.substring(with: NSRange(location: lineLocation, length: 1))
-            lineLocation += 1
+        if index < lineTexts.count - 1 {
+            replacement += text.substring(
+                with: NSRange(
+                    location: NSMaxRange(contentRanges[index]),
+                    length: lineRanges[index].length - contentRanges[index].length
+                )
+            )
         }
     }
 

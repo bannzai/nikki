@@ -19,7 +19,7 @@ func editorHTMLCards(text: NSString, selectedRange: NSRange) -> [EditorHTMLCard]
         let contentRange = editorLineContentRange(lineRange: lineRange, text: text)
         let lineText = text.substring(with: contentRange)
         if editorLineStyle(lineText: lineText) == .html,
-            !editorLineRevealsSyntax(lineRange: lineRange, selectedRange: selectedRange, text: text)
+            !editorHTMLLineRevealsSource(lineRange: lineRange, selectedRange: selectedRange, text: text)
         {
             cards.append(EditorHTMLCard(lineRange: contentRange, lineText: lineText))
         }
@@ -27,7 +27,15 @@ func editorHTMLCards(text: NSString, selectedRange: NSRange) -> [EditorHTMLCard]
     return cards
 }
 
-/// カードの上下に空ける余白。前後の行と詰まって見えないようにする。
+/// img・details の行を、カードにせず HTML のまま見せるか。カーソルのある行のほか、段落の一部だけの行 (U+2028 で
+/// 区切られた行) も含む。行の高さは段落ごとにしか持たせられず、カードの場所を空けられないため。
+/// - Parameter lineRange: 行末の改行を含む行の範囲。
+func editorHTMLLineRevealsSource(lineRange: NSRange, selectedRange: NSRange, text: NSString) -> Bool {
+    editorLineRevealsSyntax(lineRange: lineRange, selectedRange: selectedRange, text: text)
+        || !NSEqualRanges(text.paragraphRange(for: lineRange), lineRange)
+}
+
+/// カードの上下に空ける余白。iPhone SE と macOS の画面で、前後の行と詰まらずに見えることを確かめた値。
 let editorHTMLCardVerticalSpacing: CGFloat = 6
 
 /// カードの高さ。img は EditorImageBlock の高さ、details は要約を1行で見せる EditorDetailsBlock が収まる高さ。
@@ -44,9 +52,11 @@ func editorHTMLCardLineHeight(lineText: String) -> CGFloat {
 }
 
 /// details の行の開閉を裏返す置き換え。行より後ろにあるキャレット・選択は、変わった文字数だけずらす。
-/// details でない行では nil を返す。
+/// details でない行と、開始タグが閉じていない行 (open を付けても開いた状態と読まれない) では nil を返す。
 func editorDetailsToggleEdit(card: EditorHTMLCard, selectedRange: NSRange) -> EditorTextEdit? {
-    guard case .details(_, _, let isCollapsed, _) = Block.blocks(fromMarkdown: card.lineText).first else {
+    guard case .details(_, _, let isCollapsed, _) = Block.blocks(fromMarkdown: card.lineText).first,
+        card.lineText.contains(">")
+    else {
         return nil
     }
     let replacement = Block.togglingDetailsOpenAttribute(rawMarkdown: card.lineText, opens: isCollapsed)
@@ -107,6 +117,8 @@ struct EditorHTMLCardView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.paperColor, paperColor)
+        // 本文の文字とカードの高さは端末の文字の大きさの設定で変わらないため、カードの文字も標準の大きさに固定する。
+        .dynamicTypeSize(.large)
     }
 }
 
@@ -115,14 +127,14 @@ struct EditorHTMLCardView_Previews: PreviewProvider {
     static var previews: some View {
         VStack {
             EditorHTMLCardView(lineText: "<img alt=\"夕焼けの写真\">", paperColor: .inkPaper, onToggle: {}, onEdit: {})
-                .frame(height: 150)
+                .frame(height: editorHTMLCardHeight(lineText: "<img>"))
             EditorHTMLCardView(
                 lineText: "<details open><summary>病院メモ</summary></details>",
                 paperColor: .inkPaper,
                 onToggle: {},
                 onEdit: {}
             )
-            .frame(height: 48)
+            .frame(height: editorHTMLCardHeight(lineText: "<details>"))
         }
         .padding()
         .background(Color.inkPaper)

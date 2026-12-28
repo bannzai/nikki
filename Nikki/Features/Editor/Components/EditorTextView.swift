@@ -139,7 +139,7 @@ extension EditorTextView: UIViewRepresentable {
         Coordinator(parent: self)
     }
 
-    /// テキストビューと markdown Binding・装飾・チェックボックスのオーバーレイをつなぐ。
+    /// テキストビューと markdown Binding・装飾・チェックボックスとカードのオーバーレイをつなぐ。
     final class Coordinator: NSObject, UITextViewDelegate {
         /// 今の representable の値。更新のたびに差し替わる。
         var parent: EditorTextView
@@ -159,7 +159,7 @@ extension EditorTextView: UIViewRepresentable {
         var cards: [EditorHTMLCard] = []
         /// img・details のカードのオーバーレイ。行数の増減に合わせて使い回す。
         var cardControllers: [UIHostingController<EditorHTMLCardView>] = []
-        /// カードの地に使う紙の色。
+        /// カードの地に使う紙の色。初期値は、テキストビューを作る時に環境の値で置き換わるまでの仮の色。
         var paperColor: Color = .inkPaper
 
         // parent (representable の値) を後から差し替えるため memberwise ではなくカスタム init にする。
@@ -196,7 +196,7 @@ extension EditorTextView: UIViewRepresentable {
             restyle(range: NSRange(location: 0, length: (textView.text as NSString).length))
         }
 
-        /// range を含む行の装飾を引き直し、カーソル行の記録・チェックボックス・入力属性も追随させる。
+        /// range を含む行の装飾を引き直し、カーソル行の記録・チェックボックスとカード・入力属性も追随させる。
         private func restyle(range: NSRange) {
             guard let textView else {
                 return
@@ -310,9 +310,9 @@ extension EditorTextView: UIViewRepresentable {
             }
         }
 
-        /// card の行の末尾へキャレットを置き、HTML を生で見せて編集できるようにする。自動ロック中は何もしない。
+        /// card の行の末尾へキャレットを置き、HTML を生で見せて編集できるようにする。自動ロック中と変換中は何もしない。
         func startEditing(card: EditorHTMLCard) {
-            guard let textView, textView.isEditable else {
+            guard let textView, textView.isEditable, markedRange == nil else {
                 return
             }
             textView.becomeFirstResponder()
@@ -663,7 +663,7 @@ extension EditorTextView: NSViewRepresentable {
         Coordinator(parent: self)
     }
 
-    /// テキストビューと markdown Binding・装飾・チェックボックスのオーバーレイをつなぐ。
+    /// テキストビューと markdown Binding・装飾・チェックボックスとカードのオーバーレイをつなぐ。
     final class Coordinator: NSObject, NSTextViewDelegate {
         /// 今の representable の値。更新のたびに差し替わる。
         var parent: EditorTextView
@@ -682,7 +682,7 @@ extension EditorTextView: NSViewRepresentable {
         var checkboxViews: [EditorCheckboxOverlayView] = []
         /// img・details のカードのオーバーレイ。行数の増減に合わせて使い回す。
         var cardViews: [NSHostingView<EditorHTMLCardView>] = []
-        /// カードの地に使う紙の色。
+        /// カードの地に使う紙の色。初期値は、テキストビューを作る時に環境の値で置き換わるまでの仮の色。
         var paperColor: Color = .inkPaper
 
         // parent (representable の値) を後から差し替えるため memberwise ではなくカスタム init にする。
@@ -731,7 +731,7 @@ extension EditorTextView: NSViewRepresentable {
             restyle(range: NSRange(location: 0, length: (textView.string as NSString).length))
         }
 
-        /// range を含む行の装飾を引き直し、カーソル行の記録・チェックボックス・入力属性も追随させる。
+        /// range を含む行の装飾を引き直し、カーソル行の記録・チェックボックスとカード・入力属性も追随させる。
         private func restyle(range: NSRange) {
             guard let textView, let textStorage = textView.textStorage else {
                 return
@@ -808,9 +808,9 @@ extension EditorTextView: NSViewRepresentable {
             }
         }
 
-        /// card の行の末尾へキャレットを置き、HTML を生で見せて編集できるようにする。自動ロック中は何もしない。
+        /// card の行の末尾へキャレットを置き、HTML を生で見せて編集できるようにする。自動ロック中と変換中は何もしない。
         func startEditing(card: EditorHTMLCard) {
-            guard let textView, textView.isEditable else {
+            guard let textView, textView.isEditable, markedRange == nil else {
                 return
             }
             textView.window?.makeFirstResponder(textView)
@@ -956,7 +956,7 @@ final class EditorNSTextView: NSTextView {
     /// 自身の大きさが変わった後の runloop で呼ばれる。チェックボックスとカードの並べ直しに使う。
     var onLayoutSizeChange: (() -> Void)?
     /// 画面を開いた時と、テンプレート一覧から戻った時に、window に付いた後で呼ばれる。
-    /// 一覧を開いている間に本文や幅が変わることがあるため、チェックボックスの並べ直しにも使う。
+    /// 一覧を開いている間に本文や幅が変わることがあるため、チェックボックスとカードの並べ直しにも使う。
     var onWindowAttach: (() -> Void)?
     /// ⌘Return・⌘L が押された時に呼ばれる。
     var onChecklistToggle: (() -> Void)?
@@ -1134,7 +1134,7 @@ extension EditorTextView.Coordinator {
         updateCards()
     }
 
-    /// card の表示。操作は、本文を変えてから並べ直す処理につなぐ。
+    /// card の表示。操作は、details の開閉と HTML の編集への移動につなぐ。
     private func cardView(card: EditorHTMLCard) -> EditorHTMLCardView {
         EditorHTMLCardView(
             lineText: card.lineText,
@@ -1148,9 +1148,9 @@ extension EditorTextView.Coordinator {
         )
     }
 
-    /// details の開閉を切り替える。
+    /// details の開閉を切り替える。変換中は、文字数が変わって確定前の文字の位置がずれないよう何もしない。
     func toggleDetails(card: EditorHTMLCard) {
-        if let edit = editorDetailsToggleEdit(card: card, selectedRange: clampedSelectedRange()) {
+        if markedRange == nil, let edit = editorDetailsToggleEdit(card: card, selectedRange: clampedSelectedRange()) {
             apply(edit: edit)
         }
     }
