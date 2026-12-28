@@ -64,6 +64,22 @@ struct EditorChecklistEditTests {
         )
     }
 
+    @Test("画像・折りたたみの行頭まで選択した Return は、普通の改行に任せてカードの行を残す")
+    func returnWithSelectionEndingAtHTMLLineIsNotHandled() {
+        for htmlLine in ["<img alt=\"夕焼け\">", "<details><summary>メモ</summary></details>"] {
+            #expect(
+                editorReturnEdit(text: "- [ ] a\n\(htmlLine)" as NSString, selectedRange: NSRange(location: 6, length: 2)) == nil
+            )
+        }
+        // 似ていても普通の行なら、項目として続ける。
+        #expect(
+            applied(
+                edit: editorReturnEdit(text: "- [ ] a\nimg", selectedRange: NSRange(location: 6, length: 2)),
+                text: "- [ ] a\nimg"
+            ) == "- [ ] \n- [ ] img"
+        )
+    }
+
     @Test("絵文字のように 2 単位で数える文字があっても、キャレットが正しい位置に入る")
     func returnAndToggleCountUTF16() {
         #expect(

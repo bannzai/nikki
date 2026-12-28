@@ -14,7 +14,7 @@ struct EditorTextEdit: Equatable {
 /// チェックリスト行で Return を押した時の置き換え。本文のある項目では次の行に未完了の項目を続け、
 /// 空の項目では記法を消してリストを終える (Obsidian と同じ)。チェックリスト行でない時と、
 /// キャレットが記法の中か前にある時、
-/// 選択が後ろの項目の記法より前で終わる時は nil を返し、普通の改行に任せる。
+/// 選択が後ろの項目の記法より前か、img・details の行の行頭で終わる時は nil を返し、普通の改行に任せる。
 /// - Parameter selectedRange: 改行で置き換わる範囲 (キャレットだけなら長さ 0)。
 func editorReturnEdit(text: NSString, selectedRange: NSRange) -> EditorTextEdit? {
     let contentRange = editorLineContentRange(
@@ -43,6 +43,12 @@ func editorReturnEdit(text: NSString, selectedRange: NSRange) -> EditorTextEdit?
             replacement: "",
             selectedRange: NSRange(location: contentRange.location, length: 0)
         )
+    }
+    // 記法を足すと img・details の行がチェックリストの項目として読まれ、カードが出なくなるため。
+    if endLineRange.location > contentRange.location, NSMaxRange(selectedRange) == endLineRange.location,
+        case .html = editorLineStyle(lineText: text.substring(with: endLineRange))
+    {
+        return nil
     }
     let replacement = "\n" + Block.uncheckedPrefix
     return EditorTextEdit(
