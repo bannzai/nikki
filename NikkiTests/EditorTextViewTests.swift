@@ -212,31 +212,6 @@ struct EditorTextViewTests {
         window.isHidden = true
     }
 
-    @Test("長い本文を下端から上へスクロールしても、見えているチェックリスト行のチェックボックスが出る")
-    func checkboxesAppearWhileScrollingUp() {
-        let editing = Editing(
-            markdown: (0..<100).map { "段落 \($0)\n- [ ] 項目 \($0)\n<img alt=\"写真 \($0)\">\n" }.joined(),
-            caretLocation: 0
-        )
-        editing.textView.onLayout = { editing.coordinator.placeOverlays() }
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
-        window.rootViewController = UIViewController()
-        window.rootViewController?.view.addSubview(editing.textView)
-        window.isHidden = false
-        editing.textView.layoutIfNeeded()
-        editing.textView.scrollRangeToVisible(NSRange(location: (editing.textView.text as NSString).length, length: 0))
-        editing.textView.layoutIfNeeded()
-        for _ in 0..<20 {
-            editing.textView.contentOffset.y -= 300
-            editing.textView.layoutIfNeeded()
-            // 1 組 (段落・項目・画像) の高さは 250 に満たないため、600 の高さには必ず 1 つ以上の項目が見える。
-            #expect(
-                editing.coordinator.checkboxViews.contains { !$0.isHidden && $0.frame.intersects(editing.textView.bounds) }
-            )
-        }
-        window.isHidden = true
-    }
-
     @Test("折りたたみの開閉が本文に入る。ロック中は変わらない")
     func detailsToggleReachesSource() throws {
         let editing = Editing(markdown: "<details><summary>メモ</summary></details>\n朝", caretLocation: 41)
@@ -250,6 +225,48 @@ struct EditorTextViewTests {
             card: try #require(editorHTMLCards(text: editing.textView.text as NSString, selectedRange: editing.textView.selectedRange).first)
         )
         #expect(editing.source.markdown == "<details open><summary>メモ</summary></details>\n朝")
+    }
+
+    @Test("長い本文を下端から上へスクロールしても、見えているチェックリスト行にチェックボックスが出て、位置が行とそろう")
+    func checkboxesFollowLinesWhileScrollingUp() {
+        // 折り返す段落を混ぜ、画面外の行の高さが概算とずれるようにする。
+        let editing = Editing(
+            markdown: (0..<100).map {
+                String(repeating: "折り返す長い段落。", count: 6) + "\n- [ ] 項目 \($0)\n<img alt=\"写真 \($0)\">\n"
+            }.joined(),
+            caretLocation: 0
+        )
+        editing.textView.onLayout = { editing.coordinator.placeOverlays() }
+        // 画面に載せないと、OS が見える範囲だけを配置する動きにならない。
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
+        window.rootViewController = UIViewController()
+        window.rootViewController?.view.addSubview(editing.textView)
+        window.isHidden = false
+        editing.textView.layoutIfNeeded()
+        editing.textView.scrollRangeToVisible(NSRange(location: (editing.textView.text as NSString).length, length: 0))
+        editing.textView.layoutIfNeeded()
+        for _ in 0..<20 {
+            editing.textView.contentOffset.y -= 300
+            editing.textView.layoutIfNeeded()
+            let visibleIndices = editing.coordinator.checkboxViews.indices.filter {
+                !editing.coordinator.checkboxViews[$0].isHidden
+                    && editing.textView.bounds.contains(editing.coordinator.checkboxViews[$0].frame)
+            }
+            // 1 組 (折り返す段落・項目・画像) の高さは画面の高さの半分ほどのため、必ず 1 つ以上の項目が見える。
+            #expect(!visibleIndices.isEmpty)
+            for index in visibleIndices {
+                let frame = editing.coordinator.checkboxViews[index].frame
+                let syntaxRange = editing.coordinator.boxes[index].syntaxRange
+                // チェックボックスの中心にある文字が、その項目の記法になっている。
+                #expect(
+                    editing.textView.closestPosition(to: CGPoint(x: frame.midX, y: frame.midY)).map {
+                        (syntaxRange.location...NSMaxRange(syntaxRange))
+                            .contains(editing.textView.offset(from: editing.textView.beginningOfDocument, to: $0))
+                    } == true
+                )
+            }
+        }
+        window.isHidden = true
     }
 
     @Test("CRLF と CR の入った文字を入れると、LF にそろう")

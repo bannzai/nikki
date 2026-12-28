@@ -257,28 +257,38 @@ extension EditorTextView: UIViewRepresentable {
             placeOverlays()
         }
 
-        /// チェックボックスとカードを、今の配置での行の位置に置く。画面外の行は高さが概算で、スクロールで確定すると
-        /// 前後の行の位置も動くため、配置のたびに呼び、配置が確定した行のものだけを表示する。
+        /// チェックボックスとカードを、今の配置での行の位置に置き直す。
         func placeOverlays() {
+            placeCheckboxes()
+            placeCards()
+        }
+
+        /// チェックボックスを、今の配置での記法の位置に置く。画面外の行は高さが概算で、スクロールで確定すると
+        /// 前後の行の位置も動くため、配置のたびに呼び、配置が確定した行のものだけを表示する。
+        func placeCheckboxes() {
             guard let textView, let textLayoutManager = textView.textLayoutManager else {
                 return
             }
-            // 見えている行の配置を先に確定させる。確定させないと、長い本文を上へスクロールした時に
-            // チェックボックスが出なかった (iOS 26.5 で実測)。
+            // 見えている行の配置を先に確定させる。確定させないと、スクロールで見え始めた行に出ない。
             textLayoutManager.ensureLayout(
                 for: textView.bounds.offsetBy(dx: -textView.textContainerInset.left, dy: -textView.textContainerInset.top)
             )
             for (index, view) in checkboxViews.enumerated() {
                 if index < boxes.count,
-                    editorLineFrame(textLayoutManager: textLayoutManager, location: boxes[index].syntaxRange.location) != nil,
-                    let rect = textRange(range: boxes[index].syntaxRange).map({ textView.firstRect(for: $0) }),
-                    !rect.isNull, !rect.isInfinite, rect.width > 0
+                    let syntaxFrame = editorTextFrame(textLayoutManager: textLayoutManager, range: boxes[index].syntaxRange)
                 {
                     view.isHidden = false
-                    view.frame = rect
+                    view.frame = syntaxFrame.offsetBy(dx: textView.textContainerInset.left, dy: textView.textContainerInset.top)
                 } else {
                     view.isHidden = true
                 }
+            }
+        }
+
+        /// カードを、今の配置での行の位置に置く。見えている行の配置は placeCheckboxes が確定させている。
+        private func placeCards() {
+            guard let textView, let textLayoutManager = textView.textLayoutManager else {
+                return
             }
             for (index, controller) in cardControllers.enumerated() {
                 if index < cards.count,
@@ -306,7 +316,7 @@ extension EditorTextView: UIViewRepresentable {
             textView.selectedRange = NSRange(location: NSMaxRange(card.lineRange), length: 0)
         }
 
-        /// チェックボックスを、カーソルの無いチェックリスト行に合わせて作り直す。位置は placeOverlays で決める。
+        /// チェックボックスを、カーソルの無いチェックリスト行に合わせて作り直す。位置は placeCheckboxes で決める。
         func updateCheckboxes() {
             guard let textView else {
                 return
@@ -770,9 +780,12 @@ extension EditorTextView: NSViewRepresentable {
                     checkboxViews.append(view)
                     textView.addSubview(view)
                 }
-                let syntaxRect = rect(textLayoutManager: textLayoutManager, range: box.syntaxRange)
-                view.isHidden = syntaxRect.isEmpty
-                view.frame = syntaxRect
+                if let syntaxFrame = editorTextFrame(textLayoutManager: textLayoutManager, range: box.syntaxRange) {
+                    view.isHidden = false
+                    view.frame = syntaxFrame.offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
+                } else {
+                    view.isHidden = true
+                }
                 view.done = box.done
                 view.itemText = box.itemText
                 view.onToggle = { [weak self] in
@@ -783,25 +796,6 @@ extension EditorTextView: NSViewRepresentable {
             for extraView in checkboxViews.dropFirst(boxes.count) {
                 extraView.isHidden = true
             }
-        }
-
-        /// range の文字がテキストビューの座標で占める矩形。範囲が本文の外の時は空の矩形を返す。
-        /// NSTextView の firstRect は画面の外の行で空の矩形を返す (macOS 26.6 で実測) ため、配置から直接求める。
-        private func rect(textLayoutManager: NSTextLayoutManager, range: NSRange) -> CGRect {
-            var rect = CGRect.zero
-            if let textView,
-                let start = textLayoutManager.location(textLayoutManager.documentRange.location, offsetBy: range.location),
-                let textRange = NSTextRange(
-                    location: start,
-                    end: textLayoutManager.location(start, offsetBy: range.length)
-                )
-            {
-                textLayoutManager.enumerateTextSegments(in: textRange, type: .standard) { _, segmentRect, _, _ in
-                    rect = segmentRect.offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
-                    return false
-                }
-            }
-            return rect
         }
 
         /// チェックリスト行の「[ ]」⇔「[x]」を裏返す。文字数が変わらない置換のため、キャレットは動かさない。
