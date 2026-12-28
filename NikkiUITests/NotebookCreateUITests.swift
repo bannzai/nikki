@@ -10,20 +10,62 @@ nonisolated final class NotebookCreateUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// カタログモードで設定画面を起動し、既定のテンプレートが並ぶ一覧まで進めたアプリを返す。
-    /// 起動の引数と、件数の値で行を引く理由は NotebookEditUITests と同じ。
+    /// カタログモードで、既定のテンプレートが4件入った状態の screen を直接起動したアプリを返す。
+    /// 起動の引数の理由は NotebookEditUITests と同じ。
     @MainActor
-    private func appOpeningNotebookSettings() -> XCUIApplication {
+    private func launchedApp(screen: String) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["NIKKI_SCREEN"] = "settings"
+        app.launchEnvironment["NIKKI_SCREEN"] = screen
         app.launchEnvironment["NIKKI_AUTOLOCK_DISABLED"] = "1"
         app.launchArguments += ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
         app.launch()
+        return app
+    }
 
+    /// 設定画面から、既定のテンプレートが並ぶ一覧まで進めたアプリを返す。
+    /// 件数の値で行を引く理由は NotebookEditUITests と同じ。
+    @MainActor
+    private func appOpeningNotebookSettings() -> XCUIApplication {
+        let app = launchedApp(screen: "settings")
         let notebooksRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "4件")).firstMatch
         XCTAssertTrue(notebooksRow.waitForExistence(timeout: 10), "既定のテンプレートが4件ある状態で始まること")
         notebooksRow.tap()
         return app
+    }
+
+    /// button を押すと、ペイウォールではなく作成フォームが開くことを確かめる。
+    @MainActor
+    private func assertOpensCreateForm(app: XCUIApplication, button: XCUIElement) {
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "作成フォームへ進むボタンが表示されること")
+        button.tap()
+        XCTAssertTrue(app.buttons["作成"].waitForExistence(timeout: 5), "ペイウォールではなく作成フォームが開くこと")
+    }
+
+    /// ホームのリストモードの「+」から作成フォームが開く。
+    @MainActor
+    func testHomeListAddButtonOpensCreateForm() throws {
+        let app = launchedApp(screen: "entryList")
+        assertOpensCreateForm(app: app, button: homeAddButton(app: app))
+    }
+
+    /// ホームのカレンダーモードの「+」から作成フォームが開く。
+    @MainActor
+    func testHomeCalendarAddButtonOpensCreateForm() throws {
+        let app = launchedApp(screen: "calendar")
+        assertOpensCreateForm(app: app, button: homeAddButton(app: app))
+    }
+
+    /// 日記のエディタから開くテンプレート一覧の「新しいテンプレート」から作成フォームが開く。
+    @MainActor
+    func testNotebookListFooterOpensCreateForm() throws {
+        let app = launchedApp(screen: "notebookList")
+        assertOpensCreateForm(app: app, button: app.buttons["新しいテンプレート"])
+    }
+
+    /// ホームの「+」。文言の無いアイコンだけのボタンのため、SF Symbols の plus に OS が付けるラベルで引く。
+    @MainActor
+    private func homeAddButton(app: XCUIApplication) -> XCUIElement {
+        app.buttons["追加"].firstMatch
     }
 
     /// 既定のテンプレートがそろった状態から、自分のテンプレートを続けて作れる。
