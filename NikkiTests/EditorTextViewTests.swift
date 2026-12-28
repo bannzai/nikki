@@ -132,10 +132,10 @@ struct EditorTextViewTests {
     /// 画面に載せないと、OS が見える範囲だけを配置する動きにならない。
     private func hostingWindow(editing: Editing) -> UIWindow {
         editing.textView.onLayout = { [weak coordinator = editing.coordinator] in
-            coordinator?.placeCheckboxes()
+            coordinator?.placeOverlays()
         }
         editing.textView.onLayoutSizeChange = { [weak coordinator = editing.coordinator] in
-            coordinator?.updateCheckboxes()
+            coordinator?.updateOverlays()
         }
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
         window.rootViewController = UIViewController()
@@ -230,17 +230,87 @@ struct EditorTextViewTests {
         #expect(editing.textView.text == "- [x] 麦茶\n\n")
     }
 
-    @Test("貼り付けや取り消しで入る改行では、項目を続けない")
-    func insertedNewlineDoesNotContinueChecklist() {
-        let editing = Editing(markdown: "- [ ] 麦茶", caretLocation: 8)
+    @Test("取り消しで戻る改行では、項目を続けない。改行でない文字は、そのまま入る")
+    func restoredNewlineDoesNotContinueChecklist() throws {
+        let editing = Editing(markdown: "- [ ] 麦茶\n朝", caretLocation: 9)
+        editing.textView.onReturn = { [weak coordinator = editing.coordinator] in
+            coordinator?.continueChecklist() ?? false
+        }
+        let window = hostingWindow(editing: editing)
+        editing.textView.deleteBackward()
+        #expect(editing.source.markdown == "- [ ] 麦茶朝")
+        try #require(editing.textView.undoManager).undo()
+        #expect(editing.source.markdown == "- [ ] 麦茶\n朝")
+        editing.textView.selectedRange = NSRange(location: 8, length: 0)
+        editing.textView.insertText("あ")
+        #expect(editing.source.markdown == "- [ ] 麦茶あ\n朝")
+        window.isHidden = true
+    }
+
+    @Test("画面に載せたエディタで、Return が項目を続け、ショートカットがチェックボックスを切り替える")
+    func hostedEditorHandlesReturnAndShortcut() throws {
+        let source = Editing.Source(markdown: "- [ ] 麦茶")
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
+        window.rootViewController = UIHostingController(
+            rootView: EditorTextView(text: Binding(get: { source.markdown }, set: { source.markdown = $0 }), bodyFontSize: 15)
+        )
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let textView = try #require(editorTextView(rootView: window))
+        textView.selectedRange = NSRange(location: 8, length: 0)
+        textView.insertText("\n")
+        #expect(source.markdown == "- [ ] 麦茶\n- [ ] ")
+        textView.onChecklistToggle?()
+        #expect(source.markdown == "- [ ] 麦茶\n- [x] ")
+        window.isHidden = true
+    }
+
+    @Test("紙の色が変わると、カードの地の色も変わる")
+    func cardFollowsPaperColor() throws {
+        let editor = EditorTextView(text: .constant("<img alt=\"夕焼け\">\n朝"), bodyFontSize: 15)
+        let hostingController = UIHostingController(rootView: editor.environment(\.paperColor, .red))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
+        window.rootViewController = hostingController
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let coordinator = try #require(editorTextView(rootView: window)?.delegate as? EditorTextView.Coordinator)
+        // 最初の配置の後に予約される並べ直しを済ませ、色を変えた後の更新だけを見る。
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+        coordinator.updateOverlays()
+        #expect(coordinator.cardControllers.map(\.rootView.paperColor) == [.red])
+        hostingController.rootView = editor.environment(\.paperColor, .blue)
+        // SwiftUI の更新は、次の配置で届く。
+        hostingController.view.setNeedsLayout()
+        hostingController.view.layoutIfNeeded()
+        #expect(coordinator.cardControllers.map(\.rootView.paperColor) == [.blue])
+        window.isHidden = true
+    }
+
+    @Test("画面の下のカードから HTML の編集に移ると、折り返した行の末尾のキャレットが見える位置に来る")
+    func editingFromCardRevealsCaret() {
+        let editing = Editing(
+            markdown: (0..<40).map { "段落 \($0)\n" }.joined()
+                + "<img alt=\"写真\" src=\"" + String(repeating: "a b ", count: 400) + "\">\n朝",
+            caretLocation: 0
+        )
+        let window = hostingWindow(editing: editing)
+        UIView.performWithoutAnimation {
+            editing.coordinator.cardControllers[0].rootView.onEdit()
+        }
         #expect(
-            editing.coordinator.textView(
-                editing.textView,
-                shouldChangeTextIn: NSRange(location: 8, length: 0),
-                replacementText: "\n"
+            window.bounds.contains(
+                editing.textView.convert(
+                    editing.textView.caretRect(for: editing.textView.selectedTextRange?.start ?? editing.textView.beginningOfDocument),
+                    to: window
+                )
             )
         )
-        #expect(editing.textView.text == "- [ ] 麦茶")
+        window.isHidden = true
+    }
+
+    /// rootView の下にあるエディタのテキストビュー。無い時は nil を返す。
+    private func editorTextView(rootView: UIView) -> EditorUITextView? {
+        rootView as? EditorUITextView ?? rootView.subviews.lazy.compactMap { editorTextView(rootView: $0) }.first
     }
 
     @Test("続けた項目の取り消しとやり直しが、本文に反映される")
@@ -291,6 +361,104 @@ struct EditorTextViewTests {
         #expect(!editing.coordinator.continueChecklist())
         editing.coordinator.toggleSelectedLines()
         #expect(editing.textView.text == "- [ ] 朝さくら")
+    }
+
+    @Test("画像と折りたたみの行はカードになり、カードから HTML の編集に移れる。その行のカードは消える")
+    func cardsAreShownAndEditable() throws {
+        let editing = Editing(markdown: "<img alt=\"夕焼け\">\n<details><summary>メモ</summary></details>\n朝", caretLocation: 58)
+        #expect(editing.coordinator.cardControllers.filter { !$0.view.isHidden }.count == 2)
+        editing.coordinator.startEditing(
+            card: try #require(
+                editorHTMLCards(text: editing.textView.text as NSString, selectedRange: editing.textView.selectedRange).first
+            )
+        )
+        editing.coordinator.textViewDidChangeSelection(editing.textView)
+        #expect(editing.textView.selectedRange == NSRange(location: 15, length: 0))
+        #expect(editing.coordinator.cardControllers.filter { !$0.view.isHidden }.count == 1)
+    }
+
+    @Test("画面の外の行も含めて、チェックボックスとカードが、置いた時点で確定した位置にあり、行の順に重ならずに並ぶ")
+    func overlaysArePlacedOutsideVisibleArea() {
+        let editing = Editing(
+            markdown: (0..<100).map { "段落 \($0)\n- [ ] 項目 \($0)\n<img alt=\"写真 \($0)\">\n" }.joined(),
+            caretLocation: 0
+        )
+        let checkboxFrames = editing.coordinator.checkboxViews.filter { !$0.isHidden }.map(\.frame)
+        let cardFrames = editing.coordinator.cardControllers.filter { !$0.view.isHidden }.map(\.view.frame)
+        #expect(checkboxFrames.count == 100)
+        #expect(cardFrames.count == 100)
+        let frames = zip(checkboxFrames, cardFrames).flatMap { [$0, $1] }
+        #expect(zip(frames, frames.dropFirst()).allSatisfy { $0.maxY <= $1.minY })
+        editing.coordinator.placeOverlays()
+        #expect(editing.coordinator.cardControllers.filter { !$0.view.isHidden }.map(\.view.frame) == cardFrames)
+    }
+
+    @Test("折りたたみの開閉を、取り消しとやり直しで行き来できる")
+    func detailsToggleIsUndoable() throws {
+        let editing = Editing(markdown: "<details><summary>メモ</summary></details>\n朝", caretLocation: 41)
+        let window = hostingWindow(editing: editing)
+        editing.coordinator.cardControllers[0].rootView.onToggle()
+        #expect(editing.source.markdown == "<details open><summary>メモ</summary></details>\n朝")
+        let undoManager = try #require(editing.textView.undoManager)
+        undoManager.undo()
+        #expect(editing.source.markdown == "<details><summary>メモ</summary></details>\n朝")
+        undoManager.redo()
+        #expect(editing.source.markdown == "<details open><summary>メモ</summary></details>\n朝")
+        window.isHidden = true
+    }
+
+    @Test("折りたたみの開閉が本文に入る。ロック中は変わらない")
+    func detailsToggleReachesSource() throws {
+        let editing = Editing(markdown: "<details><summary>メモ</summary></details>\n朝", caretLocation: 41)
+        editing.coordinator.toggleDetails(
+            card: try #require(editorHTMLCards(text: editing.textView.text as NSString, selectedRange: editing.textView.selectedRange).first)
+        )
+        #expect(editing.source.markdown == "<details open><summary>メモ</summary></details>\n朝")
+        #expect(editing.textView.selectedRange == NSRange(location: 46, length: 0))
+        editing.textView.isEditable = false
+        editing.coordinator.toggleDetails(
+            card: try #require(editorHTMLCards(text: editing.textView.text as NSString, selectedRange: editing.textView.selectedRange).first)
+        )
+        #expect(editing.source.markdown == "<details open><summary>メモ</summary></details>\n朝")
+    }
+
+    @Test("カードの行を消すと、残ったカードの操作は残った行に効き、余ったカードは隠れる")
+    func remainingCardActsOnItsOwnLine() {
+        let editing = Editing(markdown: "<img alt=\"夕焼け\">\n<details><summary>メモ</summary></details>\n朝", caretLocation: 58)
+        editing.textView.selectedRange = NSRange(location: 0, length: 16)
+        editing.textView.deleteBackward()
+        editing.textView.selectedRange = NSRange(location: 42, length: 0)
+        editing.coordinator.textViewDidChangeSelection(editing.textView)
+        #expect(editing.source.markdown == "<details><summary>メモ</summary></details>\n朝")
+        #expect(editing.coordinator.cardControllers.map(\.view.isHidden) == [false, true])
+        editing.coordinator.cardControllers[0].rootView.onToggle()
+        #expect(editing.source.markdown == "<details open><summary>メモ</summary></details>\n朝")
+        editing.coordinator.cardControllers[0].rootView.onEdit()
+        #expect(editing.textView.selectedRange == NSRange(location: 45, length: 0))
+    }
+
+    @Test("変換中とロック中は、カードを押しても本文とキャレットが変わらない")
+    func cardIsIgnoredWhileComposingOrLocked() {
+        let editing = Editing(markdown: "<details><summary>メモ</summary></details>\n朝", caretLocation: 42)
+        editing.textView.setMarkedText("さくら", selectedRange: NSRange(location: 3, length: 0))
+        editing.coordinator.cardControllers[0].rootView.onToggle()
+        editing.coordinator.cardControllers[0].rootView.onEdit()
+        #expect(editing.textView.markedTextRange != nil)
+        #expect(editing.textView.text == "<details><summary>メモ</summary></details>\n朝さくら")
+        #expect(editing.textView.selectedRange == NSRange(location: 45, length: 0))
+        editing.textView.unmarkText()
+        editing.textView.isEditable = false
+        editing.coordinator.cardControllers[0].rootView.onEdit()
+        #expect(editing.textView.selectedRange == NSRange(location: 45, length: 0))
+    }
+
+    @Test("とても長い img の行も、カード 1 枚分の高さに収まる")
+    func longHTMLLineDoesNotWrap() {
+        let editing = Editing(
+            markdown: "<img alt=\"写真\" src=\"" + String(repeating: "A", count: 50_000) + "\">\n朝",
+            caretLocation: 50_023
+        )
+        #expect(editing.textView.caretRect(for: editing.textView.endOfDocument).minY < 200)
     }
 
     @Test("CRLF と CR の入った文字を入れると、LF にそろう")
@@ -460,8 +628,8 @@ struct EditorTextViewTests {
         #expect(markdown == "- [x] 麦茶\n- [ ] さくら")
     }
 
-    @Test("貼り付けや取り消しで入る改行では、項目を続けない")
-    func insertedNewlineDoesNotContinueChecklist() {
+    @Test("改行だけを貼り付けても、項目を続けない")
+    func pastedNewlineDoesNotContinueChecklist() {
         let coordinator = EditorTextView.Coordinator(parent: EditorTextView(text: .constant("- [ ] 麦茶"), bodyFontSize: 15))
         let textView = EditorNSTextView(usingTextLayoutManager: true)
         textView.string = "- [ ] 麦茶"
@@ -470,8 +638,88 @@ struct EditorTextViewTests {
         textView.onReturn = { [weak coordinator] in
             coordinator?.continueChecklist() ?? false
         }
-        textView.insertText("\n", replacementRange: NSRange(location: 8, length: 0))
+        textView.setSelectedRange(NSRange(location: 8, length: 0))
+        let pasteboard = NSPasteboard.withUniqueName()
+        pasteboard.setString("\n", forType: .string)
+        #expect(textView.readSelection(from: pasteboard, type: .string))
         #expect(textView.string == "- [ ] 麦茶\n")
+        pasteboard.releaseGlobally()
+    }
+
+    @Test("画面に載せたエディタで、Return が項目を続け、ショートカットがチェックボックスを切り替える")
+    func hostedEditorHandlesReturnAndShortcut() throws {
+        var markdown = "- [ ] 麦茶"
+        let hostingView = NSHostingView(
+            rootView: EditorTextView(text: Binding(get: { markdown }, set: { markdown = $0 }), bodyFontSize: 15)
+        )
+        hostingView.frame = NSRect(x: 0, y: 0, width: 375, height: 600)
+        let window = NSWindow(contentRect: hostingView.frame, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = hostingView
+        hostingView.layoutSubtreeIfNeeded()
+        let textView = try #require(editorTextView(rootView: hostingView))
+        textView.setSelectedRange(NSRange(location: 8, length: 0))
+        textView.insertNewline(nil)
+        #expect(markdown == "- [ ] 麦茶\n- [ ] ")
+        textView.onChecklistToggle?()
+        #expect(markdown == "- [ ] 麦茶\n- [x] ")
+    }
+
+    @Test("紙の色が変わると、カードの地の色も変わる")
+    func cardFollowsPaperColor() throws {
+        let editor = EditorTextView(text: .constant("<img alt=\"夕焼け\">\n朝"), bodyFontSize: 15)
+        let hostingView = NSHostingView(rootView: editor.environment(\.paperColor, .red))
+        hostingView.frame = NSRect(x: 0, y: 0, width: 375, height: 600)
+        let window = NSWindow(contentRect: hostingView.frame, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = hostingView
+        hostingView.layoutSubtreeIfNeeded()
+        // SwiftUI の更新と、大きさの変化の後の並べ直しは次の runloop で届く。
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+        let coordinator = try #require(editorTextView(rootView: hostingView)?.delegate as? EditorTextView.Coordinator)
+        #expect(coordinator.cardViews.map(\.rootView.paperColor) == [.red])
+        hostingView.rootView = editor.environment(\.paperColor, .blue)
+        // SwiftUI の更新は、次の配置で届く。
+        hostingView.needsLayout = true
+        hostingView.layoutSubtreeIfNeeded()
+        #expect(coordinator.cardViews.map(\.rootView.paperColor) == [.blue])
+    }
+
+    @Test("画面の外のカードから HTML の編集に移ると、キャレットの行が見える位置に来る")
+    func editingFromCardRevealsCaret() throws {
+        let hostingView = NSHostingView(
+            rootView: EditorTextView(
+                text: .constant((0..<60).map { "段落 \($0)\n" }.joined() + "<img alt=\"写真\">\n朝"),
+                bodyFontSize: 15
+            )
+        )
+        hostingView.frame = NSRect(x: 0, y: 0, width: 375, height: 600)
+        let window = NSWindow(contentRect: hostingView.frame, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = hostingView
+        hostingView.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+        let textView = try #require(editorTextView(rootView: hostingView))
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        textView.scrollToBeginningOfDocument(nil)
+        let coordinator = try #require(textView.delegate as? EditorTextView.Coordinator)
+        coordinator.updateCards()
+        #expect(!textView.visibleRect.intersects(coordinator.cardViews[0].frame))
+        coordinator.cardViews[0].rootView.onEdit()
+        #expect(
+            textView.textLayoutManager
+                .flatMap { editorLineFrame(textLayoutManager: $0, location: textView.selectedRange().location - 1) }
+                .map {
+                    textView.visibleRect.intersects(
+                        $0.offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
+                    )
+                } == true
+        )
+    }
+
+    /// rootView の下にあるエディタのテキストビュー。無い時は nil を返す。
+    private func editorTextView(rootView: NSView) -> EditorNSTextView? {
+        rootView as? EditorNSTextView ?? rootView.subviews.lazy.compactMap { editorTextView(rootView: $0) }.first
     }
 
     @Test(
@@ -522,6 +770,69 @@ struct EditorTextViewTests {
             )
         )
         #expect(toggleCount == expectedToggleCount)
+    }
+
+    @Test("画像と折りたたみの行はカードになり、行の順に重ならずに並ぶ。折りたたみの開閉は本文に入る")
+    func cardsAreShownAndToggle() throws {
+        var markdown = "<img alt=\"夕焼け\">\n<details><summary>メモ</summary></details>\n朝"
+        let coordinator = EditorTextView.Coordinator(
+            parent: EditorTextView(text: Binding(get: { markdown }, set: { markdown = $0 }), bodyFontSize: 15)
+        )
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.frame = NSRect(x: 0, y: 0, width: 375, height: 600)
+        textView.string = markdown
+        textView.delegate = coordinator
+        coordinator.textView = textView
+        textView.setSelectedRange(NSRange(location: (markdown as NSString).length, length: 0))
+        coordinator.restyleAll()
+
+        #expect(coordinator.cardViews.filter { !$0.isHidden }.count == 2)
+        #expect(coordinator.cardViews[0].frame.maxY <= coordinator.cardViews[1].frame.minY)
+        #expect((textView.accessibilityChildren() ?? []).compactMap { $0 as? NSView }.contains(coordinator.cardViews[1]))
+        coordinator.toggleDetails(
+            card: try #require(editorHTMLCards(text: markdown as NSString, selectedRange: textView.selectedRange()).last)
+        )
+        #expect(markdown == "<img alt=\"夕焼け\">\n<details open><summary>メモ</summary></details>\n朝")
+    }
+
+    @Test("カードの行を消すと、残ったカードの操作は残った行に効く。変換中は変わらない")
+    func remainingCardActsOnItsOwnLine() {
+        var markdown = "<img alt=\"夕焼け\">\n<details><summary>メモ</summary></details>\n朝"
+        let coordinator = EditorTextView.Coordinator(
+            parent: EditorTextView(text: Binding(get: { markdown }, set: { markdown = $0 }), bodyFontSize: 15)
+        )
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.frame = NSRect(x: 0, y: 0, width: 375, height: 600)
+        textView.string = markdown
+        textView.delegate = coordinator
+        coordinator.textView = textView
+        textView.setSelectedRange(NSRange(location: 58, length: 0))
+        coordinator.restyleAll()
+        textView.setSelectedRange(NSRange(location: 0, length: 16))
+        textView.deleteBackward(nil)
+        textView.setSelectedRange(NSRange(location: 42, length: 0))
+        #expect(coordinator.cardViews.map(\.isHidden) == [false, true])
+        textView.setMarkedText(
+            "さくら",
+            selectedRange: NSRange(location: 3, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0)
+        )
+        coordinator.cardViews[0].rootView.onToggle()
+        coordinator.cardViews[0].rootView.onEdit()
+        #expect(textView.string == "<details><summary>メモ</summary></details>\n朝さくら")
+        #expect(textView.selectedRange() == NSRange(location: 45, length: 0))
+        textView.unmarkText()
+        coordinator.cardViews[0].rootView.onToggle()
+        #expect(markdown == "<details open><summary>メモ</summary></details>\n朝さくら")
+        coordinator.cardViews[0].rootView.onEdit()
+        #expect(textView.selectedRange() == NSRange(location: 45, length: 0))
+        #expect(coordinator.cardViews.map(\.isHidden) == [true, true])
+        textView.setSelectedRange(NSRange(location: 47, length: 0))
+        textView.isEditable = false
+        coordinator.cardViews[0].rootView.onToggle()
+        coordinator.cardViews[0].rootView.onEdit()
+        #expect(markdown == "<details open><summary>メモ</summary></details>\n朝さくら")
+        #expect(textView.selectedRange() == NSRange(location: 47, length: 0))
     }
 
     @Test("Return での継続と切り替えを、取り消しとやり直しで行き来できる")

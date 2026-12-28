@@ -33,7 +33,7 @@ struct EditorChecklistEditTests {
         )
     }
 
-    @Test("空の項目の Return は、記法を消してリストを終える", arguments: ["- [ ] ", "- [x] "])
+    @Test("空の項目と空白だけの項目の Return は、記法を消してリストを終える", arguments: ["- [ ] ", "- [x] ", "- [ ]   ", "- [ ] \u{3000}"])
     func returnOnEmptyItemEndsChecklist(line: String) {
         let edit = editorReturnEdit(text: ("朝\n" + line + "\n昼") as NSString, selectedRange: NSRange(location: 8, length: 0))
         #expect(applied(edit: edit, text: "朝\n" + line + "\n昼") == "朝\n\n昼")
@@ -61,6 +61,16 @@ struct EditorChecklistEditTests {
                 edit: editorReturnEdit(text: text, selectedRange: NSRange(location: 7, length: 7)),
                 text: text as String
             ) == "- [ ] a\n- [ ] b"
+        )
+    }
+
+    @Test(
+        "後ろの行の行頭まで選択した Return は、普通の改行に任せて後ろの行を変えない",
+        arguments: ["<img alt=\"夕焼け\">", "<details><summary>メモ</summary></details>", "# 見出し", "- 朝", "朝"]
+    )
+    func returnWithSelectionEndingAtNextLineHeadIsNotHandled(nextLine: String) {
+        #expect(
+            editorReturnEdit(text: "- [ ] a\n\(nextLine)" as NSString, selectedRange: NSRange(location: 6, length: 2)) == nil
         )
     }
 
@@ -139,6 +149,39 @@ struct EditorChecklistEditTests {
                 text: text
             ) == expectedText
         )
+    }
+
+    @Test("後ろの空の行の行頭まで選択した Return は、項目を続ける")
+    func returnWithSelectionEndingAtEmptyLineContinues() {
+        #expect(
+            applied(
+                edit: editorReturnEdit(text: "- [ ] a\n\nb", selectedRange: NSRange(location: 6, length: 2)),
+                text: "- [ ] a\n\nb"
+            ) == "- [ ] \n- [ ] \nb"
+        )
+    }
+
+    @Test("垂直タブと改ページは改行に数えず、1 つの行として切り替わる", arguments: ["\u{B}", "\u{C}"])
+    func toggleTreatsVerticalTabAsSameLine(character: String) {
+        #expect(
+            editorChecklistToggleEdit(text: "- [ ] 朝\(character)昼" as NSString, selectedRange: NSRange(location: 7, length: 0))?
+                .replacement == "- [x] 朝\(character)昼"
+        )
+    }
+
+    @Test("CRLF で区切られた行の間に、余分なチェックボックスを入れない")
+    func toggleKeepsCarriageReturnLineFeed() {
+        #expect(
+            editorChecklistToggleEdit(text: "朝\r\n昼", selectedRange: NSRange(location: 0, length: 4))?.replacement
+                == "- [ ] 朝\r\n- [ ] 昼"
+        )
+    }
+
+    @Test("LF 以外の改行で区切られた行も、改行の文字を残してすべて切り替わる")
+    func toggleKeepsLineSeparator() {
+        let edit = editorChecklistToggleEdit(text: "- [ ] 朝\u{2028}- [ ] 昼", selectedRange: NSRange(location: 0, length: 15))
+        #expect(edit?.replacement == "- [x] 朝\u{2028}- [x] 昼")
+        #expect(edit?.selectedRange == NSRange(location: 0, length: 15))
     }
 
     @Test("複数行に付けると、選択の両端が付けた文字の分だけずれる")

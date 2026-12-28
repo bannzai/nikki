@@ -262,6 +262,21 @@ nonisolated extension Block {
         )
     }
 
+    /// img・details の行の、タグの外 (img のタグか </details> より後ろ) に空白以外の文字があるか。
+    /// タグが閉じていない行では false を返す。
+    static func hasTextOutsideTag(htmlLine: String) -> Bool {
+        if hasTag(name: "img", line: htmlLine) {
+            if let tagEnd = tagEnd(line: htmlLine, start: htmlLine.startIndex) {
+                return !htmlLine[tagEnd...].dropFirst().allSatisfy(\.isWhitespace)
+            }
+            return false
+        }
+        if let closingTagRange = htmlLine.range(of: "</details>") {
+            return !htmlLine[closingTagRange.upperBound...].allSatisfy(\.isWhitespace)
+        }
+        return false
+    }
+
     /// タグ名がちょうど name の開始タグで始まる行かどうか。<details-panel> や <img-card> のような
     /// name を接頭辞に持つ別タグを誤認しないよう、タグ名の直後が空白・>・/> であることまで見る。
     private static func hasTag(name: String, line: String) -> Bool {
@@ -369,7 +384,7 @@ nonisolated extension Block {
         detailsOpenAttributeRange(line: line) != nil
     }
 
-    /// details 行の開始タグの open 属性を付け外しした行。opens が true なら追加、false なら除去する。
+    /// details 行の開始タグの open 属性を付け外しした行。opens が true なら追加、false なら (重複していればすべて) 除去する。
     /// summary 以外の属性や書き方は元の行のまま保ち、open が先頭以外の位置にあっても重複させない。
     static func togglingDetailsOpenAttribute(rawMarkdown: String, opens: Bool) -> String {
         if opens {
@@ -379,12 +394,11 @@ nonisolated extension Block {
             }
             return rawMarkdown.replacing("<details", with: "<details open", maxReplacements: 1)
         }
-        if let range = detailsOpenAttributeRange(line: rawMarkdown) {
-            var closed = rawMarkdown
+        var closed = rawMarkdown
+        while let range = detailsOpenAttributeRange(line: closed) {
             closed.removeSubrange(range)
-            return closed
         }
-        return rawMarkdown
+        return closed
     }
 
     /// name="値" 形式の HTML 属性値を取り出す。

@@ -25,7 +25,7 @@ enum EditorLineStyle: Equatable {
     /// チェックリスト行。syntaxRange は行内の「- [ ] 」の範囲で、カーソルの無い行では
     /// 文字を隠してチェックボックスを重ねて描画する。
     case checklistItem(done: Bool, syntaxRange: NSRange)
-    /// img・details の行。attachment 表示を復元するまでの一時後退として、生の行を等幅書体で見せる。
+    /// img・details の行。カーソルのある行では生の HTML を等幅書体で見せ、離れた行では隠してカードを重ねて表示する。
     case html
     /// 通常の段落行。
     case paragraph
@@ -157,9 +157,25 @@ func editorLineAttributes(
                 : [.foregroundColor: EditorTextColor.clear, .strikethroughStyle: 0, .kern: syntaxKern]
         )
     case .html:
+        if !revealsSyntax {
+            // 文字は残したまま透明かつ極小フォントにし、カードの高さを行に持たせる。長い行 (画像を直接書いた行など) が
+            // 折り返すと、折り返した数だけ高さが増えるため、折り返さない。
+            paragraphStyle.lineBreakMode = .byClipping
+            paragraphStyle.minimumLineHeight = editorHTMLCardLineHeight(lineText: lineText)
+            paragraphStyle.maximumLineHeight = paragraphStyle.minimumLineHeight
+            return EditorLineAttributes(
+                lineAttributes: [
+                    .font: editorFont(weight: .regular, size: 0.1),
+                    .foregroundColor: EditorTextColor.clear,
+                    .paragraphStyle: paragraphStyle,
+                ],
+                syntaxRange: nil,
+                syntaxAttributes: nil
+            )
+        }
         return EditorLineAttributes(
             lineAttributes: [
-                // attachment 表示を復元するまでの一時後退。生の HTML だとわかるよう等幅書体にする
+                // 生の HTML だとわかるよう等幅書体にする
                 // (大きさは読み合わせやすいよう本文に合わせる)。
                 .font: EditorTextFont.monospacedSystemFont(ofSize: bodyFontSize, weight: .regular),
                 .foregroundColor: inkColor,
@@ -204,13 +220,12 @@ func editorLineRevealsSyntax(lineRange: NSRange, selectedRange: NSRange, text: N
 /// 行末の改行を除いた、行の文字の範囲。改行の無い最終行は lineRange のまま返す。
 /// - Parameter lineRange: 行末の改行を含む行の範囲。
 func editorLineContentRange(lineRange: NSRange, text: NSString) -> NSRange {
-    if lineRange.length > 0, text.character(at: NSMaxRange(lineRange) - 1) == 0x0A {
-        return NSRange(location: lineRange.location, length: lineRange.length - 1)
-    }
-    return lineRange
+    var contentsEnd = 0
+    text.getLineStart(nil, end: nil, contentsEnd: &contentsEnd, for: lineRange)
+    return NSRange(location: lineRange.location, length: contentsEnd - lineRange.location)
 }
 
-/// range を含む行範囲の装飾を引き直す。文字は一切変更せず、属性だけを貼り直す。
+/// range を含む段落の装飾を引き直す。文字は一切変更せず、属性だけを貼り直す。
 /// IME 変換中の行 (markedRange と交差する行) は、変換中テキストの下線などの属性を壊さないよう触らない。
 func editorRestyle(
     textStorage: NSTextStorage,
@@ -221,7 +236,7 @@ func editorRestyle(
 ) {
     let nsText = textStorage.string as NSString
     let clampedLocation = min(max(0, range.location), nsText.length)
-    let styleRange = nsText.lineRange(
+    let styleRange = nsText.paragraphRange(
         for: NSRange(
             location: clampedLocation,
             length: min(max(0, range.length), nsText.length - clampedLocation)
@@ -238,15 +253,14 @@ func editorRestyle(
             continue
         }
         let contentRange = editorLineContentRange(lineRange: lineRange, text: nsText)
+        let lineText = nsText.substring(with: contentRange)
         let attributes = editorLineAttributes(
-            lineText: nsText.substring(with: contentRange),
+            lineText: lineText,
             lineRange: contentRange,
             bodyFontSize: bodyFontSize,
-            revealsSyntax: editorLineRevealsSyntax(
-                lineRange: lineRange,
-                selectedRange: selectedRange,
-                text: nsText
-            )
+            revealsSyntax: editorLineStyle(lineText: lineText) == .html
+                ? editorHTMLLineRevealsSource(lineRange: lineRange, selectedRange: selectedRange, text: nsText)
+                : editorLineRevealsSyntax(lineRange: lineRange, selectedRange: selectedRange, text: nsText)
         )
         // 行末の改行にも行の属性を与え、行の高さと段落スタイルを行全体で一貫させる。
         textStorage.setAttributes(attributes.lineAttributes, range: lineRange)

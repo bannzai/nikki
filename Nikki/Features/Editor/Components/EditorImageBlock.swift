@@ -2,6 +2,9 @@ import SwiftUI
 
 /// img プレースホルダ。45°ストライプ地 + mono ラベル。
 struct EditorImageBlock: View {
+    /// 枠の高さ。1 つのテキストビューに作り替える前 (issue #111) の見た目を保つための値。
+    static let height: CGFloat = 150
+
     let label: String
 
     @Environment(\.paperColor) private var paperColor
@@ -20,7 +23,7 @@ struct EditorImageBlock: View {
                 )
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 150)
+        .frame(height: Self.height)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }

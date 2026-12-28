@@ -115,17 +115,32 @@ struct EditorMarkdownStylerTests {
         #expect(syntaxAttributes[.font] == nil)
     }
 
-    @Test("html 行は等幅書体で本文と同じ大きさになる")
-    func htmlLineUsesMonospacedFont() throws {
+    @Test("カーソルのある html 行は、生の HTML を等幅書体で本文と同じ大きさで見せる")
+    func htmlLineUsesMonospacedFontWithCursor() throws {
         let attributes = editorLineAttributes(
             lineText: "<img alt=\"夕焼けの写真\">",
             lineRange: NSRange(location: 0, length: ("<img alt=\"夕焼けの写真\">" as NSString).length),
             bodyFontSize: 15,
+            revealsSyntax: true
+        )
+        #expect(try #require(attributes.lineAttributes[.font] as? EditorTextFont).pointSize == 15)
+        #expect(attributes.lineAttributes[.foregroundColor] as? EditorTextColor != EditorTextColor.clear)
+        #expect(attributes.syntaxRange == nil)
+    }
+
+    @Test("カーソルの無い html 行は文字を隠し、カードの高さを持つ", arguments: [("<img alt=\"夕焼け\">", 162), ("<details><summary>病院メモ</summary></details>", 60)])
+    func htmlLineReservesCardHeightWithoutCursor(lineText: String, lineHeight: CGFloat) throws {
+        let attributes = editorLineAttributes(
+            lineText: lineText,
+            lineRange: NSRange(location: 0, length: (lineText as NSString).length),
+            bodyFontSize: 15,
             revealsSyntax: false
         )
-        let lineFont = try #require(attributes.lineAttributes[.font] as? EditorTextFont)
-        #expect(lineFont.pointSize == 15)
-        #expect(attributes.syntaxRange == nil)
+        #expect(attributes.lineAttributes[.foregroundColor] as? EditorTextColor == EditorTextColor.clear)
+        #expect(
+            try #require(attributes.lineAttributes[.paragraphStyle] as? NSParagraphStyle).minimumLineHeight
+                == lineHeight
+        )
     }
 
     // MARK: - editorLineRevealsSyntax
