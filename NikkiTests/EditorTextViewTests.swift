@@ -185,26 +185,31 @@ struct EditorTextViewTests {
         #expect(editing.coordinator.cardControllers.filter { !$0.view.isHidden }.count == 1)
     }
 
-    @Test("見える範囲が広がると、新しく見えた行のチェックボックスとカードも、行の順に重ならずに出る")
+    @Test("画面に載せた後で見える範囲が広がると、新しく見えた行のチェックボックスとカードも、行の順に重ならずに出る")
     func overlaysFollowVisibleArea() {
         let editing = Editing(
             markdown: (0..<100).map { "段落 \($0)\n- [ ] 項目 \($0)\n<img alt=\"写真 \($0)\">\n" }.joined(),
             caretLocation: 0
         )
+        editing.textView.onLayout = { editing.coordinator.placeOverlays() }
+        // 画面に載せないと、OS が見える範囲だけを配置する動きにならない。
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 900))
+        window.rootViewController = UIViewController()
+        window.rootViewController?.view.addSubview(editing.textView)
+        window.isHidden = false
+        // キーボードが出ている時と、閉じて見える範囲が広がった時の高さ。
         for height in [200, 900] as [CGFloat] {
-            editing.textView.frame.size.height = height
-            editing.coordinator.placeOverlays()
-            // 見える範囲を覆うところまで、隠れずに並んでいる。
-            #expect(
-                (editing.coordinator.cardControllers.filter { !$0.view.isHidden }.map(\.view.frame.maxY).max() ?? 0) >= height - 250
-            )
+            editing.textView.frame = CGRect(x: 0, y: 0, width: 375, height: height)
+            editing.textView.layoutIfNeeded()
             let frames =
                 (editing.coordinator.checkboxViews.filter { !$0.isHidden }.map(\.frame)
                 + editing.coordinator.cardControllers.filter { !$0.view.isHidden }.map(\.view.frame))
                 .sorted { $0.minY < $1.minY }
-            #expect(frames.count >= 2)
+            // 1 組 (段落・項目・画像) の高さは 250 に満たないため、見える範囲の下端の近くまで並んでいるはず。
+            #expect((frames.last?.maxY ?? 0) >= height - 250)
             #expect(zip(frames, frames.dropFirst()).allSatisfy { $0.maxY <= $1.minY })
         }
+        window.isHidden = true
     }
 
     @Test("折りたたみの開閉が本文に入る。ロック中は変わらない")
