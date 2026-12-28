@@ -243,6 +243,20 @@ struct EditorTextViewTests {
         #expect(editing.textView.text == "- [ ] 麦茶")
     }
 
+    @Test("続けた項目の取り消しとやり直しが、本文に反映される")
+    func continuedItemIsUndoable() throws {
+        let editing = Editing(markdown: "- [ ] 麦茶", caretLocation: 8)
+        let window = hostingWindow(editing: editing)
+        #expect(editing.coordinator.continueChecklist())
+        #expect(editing.source.markdown == "- [ ] 麦茶\n- [ ] ")
+        let undoManager = try #require(editing.textView.undoManager)
+        undoManager.undo()
+        #expect(editing.source.markdown == "- [ ] 麦茶")
+        undoManager.redo()
+        #expect(editing.source.markdown == "- [ ] 麦茶\n- [ ] ")
+        window.isHidden = true
+    }
+
     @Test("ショートカットでキャレットの行のチェックボックスが切り替わる。ロック中は変わらない")
     func toggleSelectedLinesChangesCaretLine() {
         let editing = Editing(markdown: "朝\n昼", caretLocation: 3)
