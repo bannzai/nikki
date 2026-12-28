@@ -1,4 +1,5 @@
 import SwiftUI
+
 #if canImport(UIKit)
 import UIKit
 #else
@@ -55,11 +56,12 @@ func editorLineStyle(lineText: String) -> EditorLineStyle {
 /// Zen Kaku Gothic New をプラットフォームのフォント型で引く。フォントが読み込めない環境
 /// (単体テストのホストなど) ではシステムフォントに落とす。
 func editorFont(weight: InkFontWeight, size: CGFloat) -> EditorTextFont {
-    let fallbackWeight: EditorTextFont.Weight = switch weight {
-    case .regular: .regular
-    case .medium: .medium
-    case .bold: .bold
-    }
+    let fallbackWeight: EditorTextFont.Weight =
+        switch weight {
+        case .regular: .regular
+        case .medium: .medium
+        case .bold: .bold
+        }
     return EditorTextFont(name: weight.postScriptName, size: size)
         ?? .systemFont(ofSize: size, weight: fallbackWeight)
 }

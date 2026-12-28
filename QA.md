@@ -10,13 +10,12 @@ last_verified_at: 2026-08-25
 ## 対象環境
 
 - ローカル環境の Debug ビルド (開発用 in-memory / ローカルストア。CloudKit 同期は行われない)
-- リリース前 QA は simtunnel (GitHub Actions macOS Runner 上の iOS Simulator) を優先する。経路の詳細は docs/simtunnel.md
 - CloudKit 同期・課金の Sandbox 実購入は simulator では検証できない。TestFlight 配布後の人間確認項目とする
 - CloudKit 同期は Nikki Plus 限定 (issue #93、Release ビルドのみ)。同期の有無は起動時にキャッシュ済みの加入状態で決まり、加入・失効の反映には再起動が必要。判定は NikkiTests/CloudSyncPlusGateTests.swift で機械検証済みで、実同期 (加入端末間で同期される・未加入では同期されない・失効しても iCloud 上のデータが消えない) は TestFlight 配布後の人間確認項目とする
 
 ## 起動方法
 
-- リモート (推奨): `simtunnel up nikki --ref <検証ブランチ> --wait` でセッションを起動する (docs/simtunnel.md)。アプリの build / install / launch は workflow が行う
+- simtunnel (GitHub Actions macOS Runner 上の iOS Simulator) を使う時: `simtunnel up nikki --ref <検証ブランチ> --wait` でセッションを起動する (docs/simtunnel.md)。アプリの build / install / launch は workflow が行う
 - ローカル iOS: `make ios` (Simulator 向けビルドのみ)。ローカル macOS: `make macos`
 - ユニットテスト: `.github/workflows/test.yml` (GitHub Actions) または `xcodebuild test -project Nikki.xcodeproj -scheme Nikki -only-testing:NikkiTests`
 - 画面単体の直接起動 (DEBUG のみ): 環境変数 `NIKKI_SCREEN=<画面名>` (対応表は Nikki/App/ScreenCatalog.swift)。自動ロックの無効化は `NIKKI_AUTOLOCK_DISABLED=1`

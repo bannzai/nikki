@@ -1,4 +1,5 @@
 import SwiftUI
+
 #if canImport(UIKit)
 import UIKit
 #else
@@ -197,12 +198,13 @@ extension EditorTextView: UIViewRepresentable {
             if contentRange.length > 0, nsText.character(at: NSMaxRange(contentRange) - 1) == 0x0A {
                 contentRange.length -= 1
             }
-            textView.typingAttributes = editorLineAttributes(
-                lineText: nsText.substring(with: contentRange),
-                lineRange: contentRange,
-                bodyFontSize: parent.bodyFontSize,
-                revealsSyntax: true
-            ).lineAttributes
+            textView.typingAttributes =
+                editorLineAttributes(
+                    lineText: nsText.substring(with: contentRange),
+                    lineRange: contentRange,
+                    bodyFontSize: parent.bodyFontSize,
+                    revealsSyntax: true
+                ).lineAttributes
         }
 
         /// チェックボックスのオーバーレイを、カーソルの無いチェックリスト行の記法の位置へ並べ直す。
@@ -222,8 +224,9 @@ extension EditorTextView: UIViewRepresentable {
                     textView.addSubview(view)
                 }
                 guard let start = textView.position(from: textView.beginningOfDocument, offset: box.syntaxRange.location),
-                      let end = textView.position(from: textView.beginningOfDocument, offset: NSMaxRange(box.syntaxRange)),
-                      let textRange = textView.textRange(from: start, to: end) else {
+                    let end = textView.position(from: textView.beginningOfDocument, offset: NSMaxRange(box.syntaxRange)),
+                    let textRange = textView.textRange(from: start, to: end)
+                else {
                     view.isHidden = true
                     continue
                 }
@@ -258,8 +261,9 @@ extension EditorTextView: UIViewRepresentable {
                 return
             }
             guard let start = textView.position(from: textView.beginningOfDocument, offset: stateRange.location),
-                  let end = textView.position(from: textView.beginningOfDocument, offset: NSMaxRange(stateRange)),
-                  let textRange = textView.textRange(from: start, to: end) else {
+                let end = textView.position(from: textView.beginningOfDocument, offset: NSMaxRange(stateRange)),
+                let textRange = textView.textRange(from: start, to: end)
+            else {
                 return
             }
             let done = nsText.substring(with: stateRange).lowercased() == "x"
@@ -277,8 +281,9 @@ extension EditorTextView: UIViewRepresentable {
             // Windows 由来のクリップボード等の CRLF・CR は、markdown のソースを LF で保つため貼り付け時に揃える。
             if replacement.contains("\r") {
                 if let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
-                   let end = textView.position(from: textView.beginningOfDocument, offset: NSMaxRange(range)),
-                   let textRange = textView.textRange(from: start, to: end) {
+                    let end = textView.position(from: textView.beginningOfDocument, offset: NSMaxRange(range)),
+                    let textRange = textView.textRange(from: start, to: end)
+                {
                     textView.replace(textRange, withText: Block.normalizingNewlines(text: replacement))
                 }
                 return false
@@ -529,12 +534,13 @@ extension EditorTextView: NSViewRepresentable {
             if contentRange.length > 0, nsText.character(at: NSMaxRange(contentRange) - 1) == 0x0A {
                 contentRange.length -= 1
             }
-            textView.typingAttributes = editorLineAttributes(
-                lineText: nsText.substring(with: contentRange),
-                lineRange: contentRange,
-                bodyFontSize: parent.bodyFontSize,
-                revealsSyntax: true
-            ).lineAttributes
+            textView.typingAttributes =
+                editorLineAttributes(
+                    lineText: nsText.substring(with: contentRange),
+                    lineRange: contentRange,
+                    bodyFontSize: parent.bodyFontSize,
+                    revealsSyntax: true
+                ).lineAttributes
         }
 
         /// チェックボックスのオーバーレイを、カーソルの無いチェックリスト行の記法の位置へ並べ直す。

@@ -1,5 +1,5 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
 
 /// エディタ。本文全体を1つのテキストビュー (EditorTextView) で markdown のまま編集し、
 /// 記法は行単位の装飾で表示する (Obsidian の Live Preview 方式。issue #111)。
@@ -35,11 +35,12 @@ struct EditorPage: View {
 
     var body: some View {
         // 設定「文字の大きさ」は書く時間が長い本文にだけ反映する。標準は見本の 15pt、前後は読みやすさを保つ 2pt 刻み。
-        let bodyFontSize: CGFloat = switch textSize {
-        case .small: 13
-        case .standard: 15
-        case .large: 17
-        }
+        let bodyFontSize: CGFloat =
+            switch textSize {
+            case .small: 13
+            case .standard: 15
+            case .large: 17
+            }
         EditorScreenScaffold(
             caption: editorDateText(date: entry.date),
             trailingButtonText: String(localized: "Template"),
