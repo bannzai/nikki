@@ -230,17 +230,44 @@ struct EditorTextViewTests {
         #expect(editing.textView.text == "- [x] 麦茶\n\n")
     }
 
-    @Test("貼り付けや取り消しで入る改行では、項目を続けない")
-    func insertedNewlineDoesNotContinueChecklist() {
-        let editing = Editing(markdown: "- [ ] 麦茶", caretLocation: 8)
-        #expect(
-            editing.coordinator.textView(
-                editing.textView,
-                shouldChangeTextIn: NSRange(location: 8, length: 0),
-                replacementText: "\n"
-            )
+    @Test("取り消しで戻る改行では、項目を続けない。改行でない文字は、そのまま入る")
+    func restoredNewlineDoesNotContinueChecklist() throws {
+        let editing = Editing(markdown: "- [ ] 麦茶\n朝", caretLocation: 9)
+        editing.textView.onReturn = { [weak coordinator = editing.coordinator] in
+            coordinator?.continueChecklist() ?? false
+        }
+        let window = hostingWindow(editing: editing)
+        editing.textView.deleteBackward()
+        #expect(editing.source.markdown == "- [ ] 麦茶朝")
+        try #require(editing.textView.undoManager).undo()
+        #expect(editing.source.markdown == "- [ ] 麦茶\n朝")
+        editing.textView.selectedRange = NSRange(location: 8, length: 0)
+        editing.textView.insertText("あ")
+        #expect(editing.source.markdown == "- [ ] 麦茶あ\n朝")
+        window.isHidden = true
+    }
+
+    @Test("画面に載せたエディタで、Return が項目を続け、ショートカットがチェックボックスを切り替える")
+    func hostedEditorHandlesReturnAndShortcut() throws {
+        let source = Editing.Source(markdown: "- [ ] 麦茶")
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
+        window.rootViewController = UIHostingController(
+            rootView: EditorTextView(text: Binding(get: { source.markdown }, set: { source.markdown = $0 }), bodyFontSize: 15)
         )
-        #expect(editing.textView.text == "- [ ] 麦茶")
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let textView = try #require(editorTextView(in: window))
+        textView.selectedRange = NSRange(location: 8, length: 0)
+        textView.insertText("\n")
+        #expect(source.markdown == "- [ ] 麦茶\n- [ ] ")
+        textView.onChecklistToggle?()
+        #expect(source.markdown == "- [ ] 麦茶\n- [x] ")
+        window.isHidden = true
+    }
+
+    /// view の下にあるエディタのテキストビュー。無い時は nil を返す。
+    private func editorTextView(in view: UIView) -> EditorUITextView? {
+        view as? EditorUITextView ?? view.subviews.lazy.compactMap { editorTextView(in: $0) }.first
     }
 
     @Test("続けた項目の取り消しとやり直しが、本文に反映される")
@@ -505,8 +532,8 @@ struct EditorTextViewTests {
         #expect(markdown == "- [x] 麦茶\n- [ ] さくら")
     }
 
-    @Test("貼り付けや取り消しで入る改行では、項目を続けない")
-    func insertedNewlineDoesNotContinueChecklist() {
+    @Test("改行だけを貼り付けても、項目を続けない")
+    func pastedNewlineDoesNotContinueChecklist() {
         let coordinator = EditorTextView.Coordinator(parent: EditorTextView(text: .constant("- [ ] 麦茶"), bodyFontSize: 15))
         let textView = EditorNSTextView(usingTextLayoutManager: true)
         textView.string = "- [ ] 麦茶"
@@ -515,8 +542,36 @@ struct EditorTextViewTests {
         textView.onReturn = { [weak coordinator] in
             coordinator?.continueChecklist() ?? false
         }
-        textView.insertText("\n", replacementRange: NSRange(location: 8, length: 0))
+        textView.setSelectedRange(NSRange(location: 8, length: 0))
+        let pasteboard = NSPasteboard.withUniqueName()
+        pasteboard.setString("\n", forType: .string)
+        #expect(textView.readSelection(from: pasteboard, type: .string))
         #expect(textView.string == "- [ ] 麦茶\n")
+        pasteboard.releaseGlobally()
+    }
+
+    @Test("画面に載せたエディタで、Return が項目を続け、ショートカットがチェックボックスを切り替える")
+    func hostedEditorHandlesReturnAndShortcut() throws {
+        var markdown = "- [ ] 麦茶"
+        let hostingView = NSHostingView(
+            rootView: EditorTextView(text: Binding(get: { markdown }, set: { markdown = $0 }), bodyFontSize: 15)
+        )
+        hostingView.frame = NSRect(x: 0, y: 0, width: 375, height: 600)
+        let window = NSWindow(contentRect: hostingView.frame, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = hostingView
+        hostingView.layoutSubtreeIfNeeded()
+        let textView = try #require(editorTextView(in: hostingView))
+        textView.setSelectedRange(NSRange(location: 8, length: 0))
+        textView.insertNewline(nil)
+        #expect(markdown == "- [ ] 麦茶\n- [ ] ")
+        textView.onChecklistToggle?()
+        #expect(markdown == "- [ ] 麦茶\n- [x] ")
+    }
+
+    /// view の下にあるエディタのテキストビュー。無い時は nil を返す。
+    private func editorTextView(in view: NSView) -> EditorNSTextView? {
+        view as? EditorNSTextView ?? view.subviews.lazy.compactMap { editorTextView(in: $0) }.first
     }
 
     @Test(

@@ -35,7 +35,7 @@ launched_at:
 - [x] マークダウンでのエクスポート
 - [x] 複数端末の同期 (iCloud)
 - [x] 課金 (月額・年額・買い切り)
-- [ ] 書きづらさを直すエディタの作り直し ( https://github.com/bannzai/nikki/pull/112 )
+- [x] 書きづらさを直すエディタの作り直し ( https://github.com/bannzai/nikki/issues/111 )
 - [x] テンプレートの作成数の上限をなくす ( https://github.com/bannzai/nikki/issues/109 )
 - [ ] パスキーでのロック解除 ( https://github.com/bannzai/nikki/pull/113 )
 - [ ] 公開の準備 ( https://github.com/bannzai/nikki/issues/5 )
@@ -54,6 +54,9 @@ launched_at:
 | 2026-12-28 | 開発の再開 | テンプレートの無料化を先に済ませ、続けてエディタの作り直しに進む | bannzai |
 | 2026-12-28 | この文書の確認 | 仮説と、AI に任せる範囲はこの内容でよい | bannzai |
 | 2026-12-28 | 判定基準の数字 | 仮のままにして、公開の前に決める | bannzai |
+| 2026-12-29 | 複数行を選んだ時の ⌘Return・⌘L | チェックボックスの無い行があれば付け、すべて項目なら、未完了が残る時は全部を完了に、全部が完了なら未完了に戻す。行ごとに裏返すと混ざったまま残るため ( https://github.com/bannzai/nikki/pull/153 ) | agent |
+| 2026-12-29 | 貼り付け・取り消しで入る改行 | チェックリストの項目を続けない。続けるのは打った Return だけ ( https://github.com/bannzai/nikki/pull/153 ) | agent |
+| 2026-12-29 | 見出しの行での ⌘Return・⌘L | 行頭に「- [ ] 」を付け、見出しの記法は項目の文字として残す。押し間違えても ⌘Z で戻せるため ( https://github.com/bannzai/nikki/pull/153 ) | agent |
 
 ## agent に任せること
 

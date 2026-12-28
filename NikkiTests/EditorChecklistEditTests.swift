@@ -64,19 +64,13 @@ struct EditorChecklistEditTests {
         )
     }
 
-    @Test("画像・折りたたみの行頭まで選択した Return は、普通の改行に任せてカードの行を残す")
-    func returnWithSelectionEndingAtHTMLLineIsNotHandled() {
-        for htmlLine in ["<img alt=\"夕焼け\">", "<details><summary>メモ</summary></details>"] {
-            #expect(
-                editorReturnEdit(text: "- [ ] a\n\(htmlLine)" as NSString, selectedRange: NSRange(location: 6, length: 2)) == nil
-            )
-        }
-        // 似ていても普通の行なら、項目として続ける。
+    @Test(
+        "後ろの行の行頭まで選択した Return は、普通の改行に任せて後ろの行を変えない",
+        arguments: ["<img alt=\"夕焼け\">", "<details><summary>メモ</summary></details>", "# 見出し", "- 朝", "朝"]
+    )
+    func returnWithSelectionEndingAtNextLineHeadIsNotHandled(nextLine: String) {
         #expect(
-            applied(
-                edit: editorReturnEdit(text: "- [ ] a\nimg", selectedRange: NSRange(location: 6, length: 2)),
-                text: "- [ ] a\nimg"
-            ) == "- [ ] \n- [ ] img"
+            editorReturnEdit(text: "- [ ] a\n\(nextLine)" as NSString, selectedRange: NSRange(location: 6, length: 2)) == nil
         )
     }
 
