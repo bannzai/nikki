@@ -131,8 +131,12 @@ struct EditorTextViewTests {
     /// editing のテキストビューを、アプリと同じ通知をつないで window に載せる。
     /// 画面に載せないと、OS が見える範囲だけを配置する動きにならない。
     private func hostingWindow(editing: Editing) -> UIWindow {
-        editing.textView.onLayout = { editing.coordinator.placeCheckboxes() }
-        editing.textView.onLayoutSizeChange = { editing.coordinator.updateCheckboxes() }
+        editing.textView.onLayout = { [weak coordinator = editing.coordinator] in
+            coordinator?.placeCheckboxes()
+        }
+        editing.textView.onLayoutSizeChange = { [weak coordinator = editing.coordinator] in
+            coordinator?.updateCheckboxes()
+        }
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
         window.rootViewController = UIViewController()
         window.rootViewController?.view.addSubview(editing.textView)
@@ -335,7 +339,7 @@ struct EditorTextViewTests {
         UIPasteboard.remove(withName: pasteboard.name)
     }
 
-    @Test("長い本文でも、1文字の入力から画面に出るまでが待たせない")
+    @Test("長い本文でも、1文字の入力から配置が終わるまでの平均が待たせない")
     func typingInLongEntryStaysResponsive() {
         let editing = Editing(
             markdown: (0..<300).map { "段落 \($0)\n- [ ] 項目 \($0)" }.joined(separator: "\n"),
