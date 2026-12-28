@@ -131,8 +131,12 @@ struct EditorTextViewTests {
     /// editing のテキストビューを、アプリと同じ通知をつないで window に載せる。
     /// 画面に載せないと、OS が見える範囲だけを配置する動きにならない。
     private func hostingWindow(editing: Editing) -> UIWindow {
-        editing.textView.onLayout = { editing.coordinator.placeCheckboxes() }
-        editing.textView.onLayoutSizeChange = { editing.coordinator.updateCheckboxes() }
+        editing.textView.onLayout = { [weak coordinator = editing.coordinator] in
+            coordinator?.placeCheckboxes()
+        }
+        editing.textView.onLayoutSizeChange = { [weak coordinator = editing.coordinator] in
+            coordinator?.updateCheckboxes()
+        }
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
         window.rootViewController = UIViewController()
         window.rootViewController?.view.addSubview(editing.textView)
@@ -204,6 +208,89 @@ struct EditorTextViewTests {
         waitForLayout(editing: editing)
         expectCheckboxesOnVisibleLines(editing: editing)
         window.isHidden = true
+    }
+
+    @Test("チェックリスト行で打った Return は次の項目を続け、空の項目の Return は記法を消す。ロック中は続けない")
+    func returnContinuesAndEndsChecklist() {
+        let editing = Editing(markdown: "- [x] 麦茶", caretLocation: 8)
+        editing.textView.onReturn = { [weak coordinator = editing.coordinator] in
+            coordinator?.continueChecklist() ?? false
+        }
+        editing.textView.isEditable = false
+        #expect(!editing.coordinator.continueChecklist())
+        editing.textView.isEditable = true
+        editing.textView.insertText("\n")
+        #expect(editing.source.markdown == "- [x] 麦茶\n- [ ] ")
+        #expect(editing.textView.selectedRange == NSRange(location: 15, length: 0))
+        editing.textView.insertText("\n")
+        #expect(editing.source.markdown == "- [x] 麦茶\n")
+        #expect(editing.textView.selectedRange == NSRange(location: 9, length: 0))
+        // チェックリストの外では、普通の改行になる。
+        editing.textView.insertText("\n")
+        #expect(editing.textView.text == "- [x] 麦茶\n\n")
+    }
+
+    @Test("貼り付けや取り消しで入る改行では、項目を続けない")
+    func insertedNewlineDoesNotContinueChecklist() {
+        let editing = Editing(markdown: "- [ ] 麦茶", caretLocation: 8)
+        #expect(
+            editing.coordinator.textView(
+                editing.textView,
+                shouldChangeTextIn: NSRange(location: 8, length: 0),
+                replacementText: "\n"
+            )
+        )
+        #expect(editing.textView.text == "- [ ] 麦茶")
+    }
+
+    @Test("続けた項目の取り消しとやり直しが、本文に反映される")
+    func continuedItemIsUndoable() throws {
+        let editing = Editing(markdown: "- [ ] 麦茶", caretLocation: 8)
+        let window = hostingWindow(editing: editing)
+        #expect(editing.coordinator.continueChecklist())
+        #expect(editing.source.markdown == "- [ ] 麦茶\n- [ ] ")
+        let undoManager = try #require(editing.textView.undoManager)
+        undoManager.undo()
+        #expect(editing.source.markdown == "- [ ] 麦茶")
+        undoManager.redo()
+        #expect(editing.source.markdown == "- [ ] 麦茶\n- [ ] ")
+        window.isHidden = true
+    }
+
+    @Test("ショートカットでキャレットの行のチェックボックスが切り替わる。ロック中は変わらない")
+    func toggleSelectedLinesChangesCaretLine() {
+        let editing = Editing(markdown: "朝\n昼", caretLocation: 3)
+        editing.coordinator.toggleSelectedLines()
+        #expect(editing.source.markdown == "朝\n- [ ] 昼")
+        #expect(editing.textView.selectedRange == NSRange(location: 9, length: 0))
+        editing.coordinator.toggleSelectedLines()
+        #expect(editing.source.markdown == "朝\n- [x] 昼")
+        editing.textView.isEditable = false
+        editing.coordinator.toggleSelectedLines()
+        #expect(editing.source.markdown == "朝\n- [x] 昼")
+    }
+
+    @Test("⌘Return と ⌘L のショートカットが、チェックボックスの切り替えを知らせる")
+    func shortcutsRequestToggle() {
+        let textView = EditorUITextView(usingTextLayoutManager: true)
+        var toggleCount = 0
+        textView.onChecklistToggle = { toggleCount += 1 }
+        let commands = (textView.keyCommands ?? []).filter { $0.modifierFlags == .command && ["\r", "l"].contains($0.input) }
+        #expect(commands.count == 2)
+        for command in commands {
+            textView.perform(command.action, with: command)
+        }
+        #expect(toggleCount == 2)
+    }
+
+    @Test("変換中は、Return で項目を続けず、ショートカットでも切り替わらない")
+    func checklistInputIsIgnoredWhileComposing() {
+        let editing = Editing(markdown: "- [ ] 朝", caretLocation: 7)
+        editing.textView.setMarkedText("さくら", selectedRange: NSRange(location: 3, length: 0))
+        #expect(editing.textView.markedTextRange != nil)
+        #expect(!editing.coordinator.continueChecklist())
+        editing.coordinator.toggleSelectedLines()
+        #expect(editing.textView.text == "- [ ] 朝さくら")
     }
 
     @Test("CRLF と CR の入った文字を入れると、LF にそろう")
@@ -287,7 +374,7 @@ struct EditorTextViewTests {
         UIPasteboard.remove(withName: pasteboard.name)
     }
 
-    @Test("長い本文でも、1文字の入力から画面に出るまでが待たせない")
+    @Test("長い本文でも、1文字の入力から配置が終わるまでの平均が待たせない")
     func typingInLongEntryStaysResponsive() {
         let editing = Editing(
             markdown: (0..<300).map { "段落 \($0)\n- [ ] 項目 \($0)" }.joined(separator: "\n"),
@@ -334,6 +421,136 @@ struct EditorTextViewTests {
         textView.isEditable = false
         coordinator.toggleChecklistItem(syntaxRange: NSRange(location: 0, length: 6))
         #expect(markdown == "- [x] 麦茶\n朝\n昼\n夜")
+    }
+
+    @Test("Return での継続とリストの終わり、ショートカットの切り替えが本文に入る。変換中とロック中は切り替わらない")
+    func checklistInputReachesSource() {
+        var markdown = "- [x] 麦茶"
+        let coordinator = EditorTextView.Coordinator(
+            parent: EditorTextView(text: Binding(get: { markdown }, set: { markdown = $0 }), bodyFontSize: 15)
+        )
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.string = markdown
+        textView.delegate = coordinator
+        coordinator.textView = textView
+        textView.onReturn = { [weak coordinator] in
+            coordinator?.continueChecklist() ?? false
+        }
+
+        textView.setSelectedRange(NSRange(location: 8, length: 0))
+        textView.insertNewline(nil)
+        #expect(markdown == "- [x] 麦茶\n- [ ] ")
+        #expect(textView.selectedRange() == NSRange(location: 15, length: 0))
+        textView.insertNewline(nil)
+        #expect(markdown == "- [x] 麦茶\n")
+
+        coordinator.toggleSelectedLines()
+        #expect(markdown == "- [x] 麦茶\n- [ ] ")
+        textView.isEditable = false
+        coordinator.toggleSelectedLines()
+        #expect(markdown == "- [x] 麦茶\n- [ ] ")
+        textView.isEditable = true
+        textView.setMarkedText(
+            "さくら",
+            selectedRange: NSRange(location: 3, length: 0),
+            replacementRange: NSRange(location: 15, length: 0)
+        )
+        #expect(!coordinator.continueChecklist())
+        coordinator.toggleSelectedLines()
+        #expect(markdown == "- [x] 麦茶\n- [ ] さくら")
+    }
+
+    @Test("貼り付けや取り消しで入る改行では、項目を続けない")
+    func insertedNewlineDoesNotContinueChecklist() {
+        let coordinator = EditorTextView.Coordinator(parent: EditorTextView(text: .constant("- [ ] 麦茶"), bodyFontSize: 15))
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.string = "- [ ] 麦茶"
+        textView.delegate = coordinator
+        coordinator.textView = textView
+        textView.onReturn = { [weak coordinator] in
+            coordinator?.continueChecklist() ?? false
+        }
+        textView.insertText("\n", replacementRange: NSRange(location: 8, length: 0))
+        #expect(textView.string == "- [ ] 麦茶\n")
+    }
+
+    @Test(
+        "フォーカスがある時の ⌘Return・⌘L・⌘テンキーの Enter だけが、チェックボックスの切り替えを知らせる",
+        arguments: [
+            ("\r", 36, [.command], true, 1),
+            ("\u{3}", 76, [.command], true, 1),
+            ("l", 37, [.command], true, 1),
+            ("l", 37, [.command, .shift], true, 0),
+            ("l", 37, [], true, 0),
+            ("k", 40, [.command], true, 0),
+            ("l", 37, [.command], false, 0),
+        ] as [(String, UInt16, NSEvent.ModifierFlags, Bool, Int)]
+    )
+    func shortcutsRequestToggle(
+        characters: String,
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        isFocused: Bool,
+        expectedToggleCount: Int
+    ) throws {
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        var toggleCount = 0
+        textView.onChecklistToggle = { toggleCount += 1 }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 375, height: 600),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: true
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(textView)
+        window.makeFirstResponder(isFocused ? textView : nil)
+        _ = textView.performKeyEquivalent(
+            with: try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown,
+                    location: .zero,
+                    modifierFlags: modifierFlags,
+                    timestamp: 0,
+                    windowNumber: window.windowNumber,
+                    context: nil,
+                    characters: characters,
+                    charactersIgnoringModifiers: characters,
+                    isARepeat: false,
+                    keyCode: keyCode
+                )
+            )
+        )
+        #expect(toggleCount == expectedToggleCount)
+    }
+
+    @Test("Return での継続と切り替えを、取り消しとやり直しで行き来できる")
+    func checklistEditsAreUndoable() {
+        var markdown = "- [ ] 麦茶"
+        let coordinator = EditorTextView.Coordinator(
+            parent: EditorTextView(text: Binding(get: { markdown }, set: { markdown = $0 }), bodyFontSize: 15)
+        )
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.allowsUndo = true
+        textView.string = markdown
+        textView.delegate = coordinator
+        coordinator.textView = textView
+        // テストでは runloop ごとの自動の区切りが働かないため、編集ごとに区切る。
+        coordinator.undoManager.groupsByEvent = false
+        textView.setSelectedRange(NSRange(location: 8, length: 0))
+        for edit in [{ _ = coordinator.continueChecklist() }, { coordinator.toggleSelectedLines() }] {
+            coordinator.undoManager.beginUndoGrouping()
+            edit()
+            textView.breakUndoCoalescing()
+            coordinator.undoManager.endUndoGrouping()
+        }
+        #expect(markdown == "- [ ] 麦茶\n- [x] ")
+        coordinator.undoManager.undo()
+        #expect(markdown == "- [ ] 麦茶\n- [ ] ")
+        coordinator.undoManager.undo()
+        #expect(markdown == "- [ ] 麦茶")
+        coordinator.undoManager.redo()
+        #expect(markdown == "- [ ] 麦茶\n- [ ] ")
     }
 
     @Test("変換中の文字も本文に入り、変換が確定しても変わらない")

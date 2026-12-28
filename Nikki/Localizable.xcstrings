@@ -1630,6 +1630,16 @@
         }
       }
     },
+    "Toggle Checkbox": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "チェックボックスを切り替え"
+          }
+        }
+      }
+    },
     "Travel log": {
       "localizations": {
         "ja": {

@@ -75,6 +75,18 @@ func editorHeadingTextFont(level: Int) -> EditorTextFont {
     }
 }
 
+/// チェックリストの記法の文字間に足す幅。「- [ ] 」「- [x] 」「- [X] 」は幅が違い、項目の本文の始まる
+/// 位置がずれるため、いちばん広い記法にそろえる。
+/// - Parameter syntax: 行に実際に書かれている記法。
+func editorChecklistSyntaxKern(syntax: String, bodyFontSize: CGFloat) -> CGFloat {
+    let attributes: [NSAttributedString.Key: Any] = [.font: editorFont(weight: .regular, size: bodyFontSize)]
+    let syntaxWidth = (syntax as NSString).size(withAttributes: attributes).width
+    return
+        ([Block.uncheckedPrefix, Block.checkedPrefix, Block.checkedPrefix.uppercased()]
+        .map { ($0 as NSString).size(withAttributes: attributes).width }
+        .reduce(syntaxWidth, max) - syntaxWidth) / CGFloat(syntax.utf16.count)
+}
+
 /// 1行に適用する属性のまとまり。範囲は行内ではなくドキュメント全体の位置で持ち、
 /// EditorTextView がそのまま NSTextStorage へ適用できるようにする。
 struct EditorLineAttributes {
@@ -131,14 +143,18 @@ func editorLineAttributes(
             lineAttributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
             lineAttributes[.strikethroughColor] = tertiaryColor
         }
+        let syntaxKern = editorChecklistSyntaxKern(
+            syntax: (lineText as NSString).substring(with: syntaxRange),
+            bodyFontSize: bodyFontSize
+        )
         return EditorLineAttributes(
             lineAttributes: lineAttributes,
             syntaxRange: NSRange(location: lineRange.location + syntaxRange.location, length: syntaxRange.length),
             syntaxAttributes: revealsSyntax
-                ? [.foregroundColor: tertiaryColor, .strikethroughStyle: 0]
+                ? [.foregroundColor: tertiaryColor, .strikethroughStyle: 0, .kern: syntaxKern]
                 // カーソルの無い行では記法の文字を透明にする。フォントはそのまま保って記法ぶんの幅を
                 // 確保し、その位置にチェックボックスを重ねて描画する (EditorTextView 側)。
-                : [.foregroundColor: EditorTextColor.clear, .strikethroughStyle: 0]
+                : [.foregroundColor: EditorTextColor.clear, .strikethroughStyle: 0, .kern: syntaxKern]
         )
     case .html:
         return EditorLineAttributes(
