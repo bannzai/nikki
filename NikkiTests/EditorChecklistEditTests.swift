@@ -40,6 +40,16 @@ struct EditorChecklistEditTests {
         #expect(edit?.selectedRange == NSRange(location: 2, length: 0))
     }
 
+    @Test("空の項目から次の行まで選択した Return は、選択を消して次の項目を続ける")
+    func returnReplacesSelectionStartingInEmptyItem() {
+        #expect(
+            applied(
+                edit: editorReturnEdit(text: "- [ ] \n朝昼", selectedRange: NSRange(location: 6, length: 2)),
+                text: "- [ ] \n朝昼"
+            ) == "- [ ] \n- [ ] 昼"
+        )
+    }
+
     @Test("チェックリスト行でない時と、キャレットが記法の中にある時は、普通の改行に任せる")
     func returnOutsideChecklistIsNotHandled() {
         #expect(editorReturnEdit(text: "", selectedRange: NSRange(location: 0, length: 0)) == nil)
@@ -120,20 +130,21 @@ struct EditorChecklistEditTests {
 
     // MARK: - editorChecklistSyntaxKern
 
-    @Test("記法の文字間を足すと、完了と未完了の記法の幅がそろう", arguments: [13, 15, 17] as [CGFloat])
-    func syntaxWidthsMatch(bodyFontSize: CGFloat) {
-        let widths = [(false, Block.uncheckedPrefix), (true, Block.checkedPrefix)].map { done, prefix in
-            (prefix as NSString).size(withAttributes: [
-                .font: editorFont(weight: .regular, size: bodyFontSize),
-                .kern: editorChecklistSyntaxKern(done: done, bodyFontSize: bodyFontSize),
-            ]).width
+    @Test("行の装飾を付けると、完了・未完了・大文字の記法の幅がそろう", arguments: [13, 15, 17] as [CGFloat], [true, false])
+    func syntaxWidthsMatch(bodyFontSize: CGFloat, revealsSyntax: Bool) throws {
+        let widths = try ["- [ ] 朝", "- [x] 朝", "- [X] 朝"].map { lineText in
+            let attributes = editorLineAttributes(
+                lineText: lineText,
+                lineRange: NSRange(location: 0, length: 7),
+                bodyFontSize: bodyFontSize,
+                revealsSyntax: revealsSyntax
+            )
+            let line = NSMutableAttributedString(string: lineText, attributes: attributes.lineAttributes)
+            line.addAttributes(try #require(attributes.syntaxAttributes), range: try #require(attributes.syntaxRange))
+            return line.attributedSubstring(from: NSRange(location: 0, length: 6)).size().width
         }
+        // 半ポイント未満の差は、画面の画素の幅に届かず見えない。
         #expect(abs(widths[0] - widths[1]) < 0.5)
-        #expect(
-            min(
-                editorChecklistSyntaxKern(done: false, bodyFontSize: bodyFontSize),
-                editorChecklistSyntaxKern(done: true, bodyFontSize: bodyFontSize)
-            ) == 0
-        )
+        #expect(abs(widths[0] - widths[2]) < 0.5)
     }
 }

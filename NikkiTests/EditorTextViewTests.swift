@@ -246,16 +246,33 @@ struct EditorTextViewTests {
         #expect(editing.source.markdown == "朝\n- [x] 昼")
     }
 
-    @Test("⌘Return と ⌘L のショートカットを持つ")
-    func shortcutsAreRegistered() {
+    @Test("⌘Return と ⌘L のショートカットが、チェックボックスの切り替えを知らせる")
+    func shortcutsRequestToggle() {
+        let textView = EditorUITextView(usingTextLayoutManager: true)
+        var toggleCount = 0
+        textView.onChecklistToggle = { toggleCount += 1 }
+        let commands = (textView.keyCommands ?? []).filter { $0.modifierFlags == .command && ["\r", "l"].contains($0.input) }
+        #expect(commands.count == 2)
+        for command in commands {
+            textView.perform(command.action, with: command)
+        }
+        #expect(toggleCount == 2)
+    }
+
+    @Test("変換中は、Return で項目を続けず、ショートカットでも切り替わらない")
+    func checklistInputIsIgnoredWhileComposing() {
+        let editing = Editing(markdown: "- [ ] 朝", caretLocation: 7)
+        editing.textView.setMarkedText("さくら", selectedRange: NSRange(location: 3, length: 0))
+        #expect(editing.textView.markedTextRange != nil)
         #expect(
-            Set(
-                (EditorUITextView(usingTextLayoutManager: true).keyCommands ?? [])
-                    .filter { $0.modifierFlags == .command }
-                    .compactMap(\.input)
+            editing.coordinator.textView(
+                editing.textView,
+                shouldChangeTextIn: NSRange(location: 7, length: 3),
+                replacementText: "\n"
             )
-            .isSuperset(of: ["\r", "l"])
         )
+        editing.coordinator.toggleSelectedLines()
+        #expect(editing.textView.text == "- [ ] 朝さくら")
     }
 
     @Test("画像と折りたたみの行はカードになり、カードから HTML の編集に移れる。その行のカードは消える")
@@ -464,6 +481,87 @@ struct EditorTextViewTests {
         )
         coordinator.toggleSelectedLines()
         #expect(markdown == "- [x] 麦茶\n- [ ] さくら")
+    }
+
+    @Test("取り消しとやり直しで戻る改行では、項目を続けない")
+    func undoneNewlineDoesNotContinueChecklist() {
+        let coordinator = EditorTextView.Coordinator(parent: EditorTextView(text: .constant("- [ ] 麦茶朝"), bodyFontSize: 15))
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.string = "- [ ] 麦茶朝"
+        textView.delegate = coordinator
+        coordinator.textView = textView
+        var allowsNewline: [Bool] = []
+        /// 取り消しとやり直しの最中に届く、改行を戻す変更の問い合わせを再現する。
+        func registerNewlineUndo() {
+            coordinator.undoManager.registerUndo(withTarget: textView) { _ in
+                registerNewlineUndo()
+                allowsNewline.append(
+                    coordinator.textView(
+                        textView,
+                        shouldChangeTextIn: NSRange(location: 8, length: 0),
+                        replacementString: "\n"
+                    )
+                )
+            }
+        }
+        coordinator.undoManager.groupsByEvent = false
+        coordinator.undoManager.beginUndoGrouping()
+        registerNewlineUndo()
+        coordinator.undoManager.endUndoGrouping()
+        coordinator.undoManager.undo()
+        coordinator.undoManager.redo()
+        #expect(allowsNewline == [true, true])
+        #expect(textView.string == "- [ ] 麦茶朝")
+    }
+
+    @Test(
+        "フォーカスがある時の ⌘Return・⌘L・⌘テンキーの Enter だけが、チェックボックスの切り替えを知らせる",
+        arguments: [
+            ("\r", 36, [.command], true, 1),
+            ("\u{3}", 76, [.command], true, 1),
+            ("l", 37, [.command], true, 1),
+            ("l", 37, [.command, .shift], true, 0),
+            ("l", 37, [], true, 0),
+            ("k", 40, [.command], true, 0),
+            ("l", 37, [.command], false, 0),
+        ] as [(String, UInt16, NSEvent.ModifierFlags, Bool, Int)]
+    )
+    func shortcutsRequestToggle(
+        characters: String,
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        isFocused: Bool,
+        expectedToggleCount: Int
+    ) throws {
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        var toggleCount = 0
+        textView.onChecklistToggle = { toggleCount += 1 }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 375, height: 600),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: true
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(textView)
+        window.makeFirstResponder(isFocused ? textView : nil)
+        _ = textView.performKeyEquivalent(
+            with: try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown,
+                    location: .zero,
+                    modifierFlags: modifierFlags,
+                    timestamp: 0,
+                    windowNumber: window.windowNumber,
+                    context: nil,
+                    characters: characters,
+                    charactersIgnoringModifiers: characters,
+                    isARepeat: false,
+                    keyCode: keyCode
+                )
+            )
+        )
+        #expect(toggleCount == expectedToggleCount)
     }
 
     @Test("画像と折りたたみの行はカードになり、行の順に重ならずに並ぶ。折りたたみの開閉は本文に入る")

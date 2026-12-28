@@ -414,7 +414,9 @@ extension EditorTextView: UIViewRepresentable {
                 }
                 return false
             }
+            // 取り消し・やり直しで戻る改行は、打った Return ではないため続けない。
             if replacement == "\n", textView.markedTextRange == nil,
+                textView.undoManager?.isUndoing != true, textView.undoManager?.isRedoing != true,
                 let edit = editorReturnEdit(text: textView.text as NSString, selectedRange: range)
             {
                 apply(edit: edit)
@@ -478,13 +480,14 @@ final class EditorUITextView: UITextView {
                     input: input,
                     modifierFlags: .command
                 )
+                // テキスト編集の標準の動きに先に使われると、切り替えが届かないため。
                 command.wantsPriorityOverSystemBehavior = true
                 return command
             }
     }
 
     /// ⌘Return・⌘L のショートカット。
-    @objc private func toggleChecklist() {
+    @objc func toggleChecklist() {
         onChecklistToggle?()
     }
 
@@ -871,7 +874,8 @@ extension EditorTextView: NSViewRepresentable {
                 }
                 return false
             }
-            if replacementString == "\n", !textView.hasMarkedText(),
+            // 取り消し・やり直しで戻る改行も、ここへ届く。打った Return ではないため続けない。
+            if replacementString == "\n", !textView.hasMarkedText(), !undoManager.isUndoing, !undoManager.isRedoing,
                 let edit = editorReturnEdit(text: textView.string as NSString, selectedRange: affectedCharRange)
             {
                 apply(edit: edit)
@@ -920,6 +924,7 @@ final class EditorNSTextView: NSTextView {
     private var layoutedSize: CGSize = .zero
 
     /// フォーカスがある時の ⌘Return・⌘L で、選択している行のチェックボックスを切り替える。
+    /// テンキーの Enter は Return と別の文字 (U+0003) を送るため、Return と同じに扱う。
     /// かな入力でも ⌘L と判定できるよう、⌘ を押した時に入る文字で見分ける。
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if window?.firstResponder === self,

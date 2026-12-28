@@ -75,14 +75,16 @@ func editorHeadingTextFont(level: Int) -> EditorTextFont {
     }
 }
 
-/// チェックリストの記法の文字間に足す幅。完了と未完了で記法の幅が違い (「x」と空白の差)、
-/// 項目の本文の始まる位置がずれるため、狭い方を広い方にそろえる。
-func editorChecklistSyntaxKern(done: Bool, bodyFontSize: CGFloat) -> CGFloat {
+/// チェックリストの記法の文字間に足す幅。「- [ ] 」「- [x] 」「- [X] 」は幅が違い、項目の本文の始まる
+/// 位置がずれるため、いちばん広い記法にそろえる。
+/// - Parameter syntax: 行に実際に書かれている記法。
+func editorChecklistSyntaxKern(syntax: String, bodyFontSize: CGFloat) -> CGFloat {
     let attributes: [NSAttributedString.Key: Any] = [.font: editorFont(weight: .regular, size: bodyFontSize)]
-    let checkedWidth = (Block.checkedPrefix as NSString).size(withAttributes: attributes).width
-    let uncheckedWidth = (Block.uncheckedPrefix as NSString).size(withAttributes: attributes).width
-    return max(0, done ? uncheckedWidth - checkedWidth : checkedWidth - uncheckedWidth)
-        / CGFloat(Block.uncheckedPrefix.utf16.count)
+    let syntaxWidth = (syntax as NSString).size(withAttributes: attributes).width
+    return
+        ([Block.uncheckedPrefix, Block.checkedPrefix, Block.checkedPrefix.uppercased()]
+        .map { ($0 as NSString).size(withAttributes: attributes).width }
+        .reduce(syntaxWidth, max) - syntaxWidth) / CGFloat(syntax.utf16.count)
 }
 
 /// 1行に適用する属性のまとまり。範囲は行内ではなくドキュメント全体の位置で持ち、
@@ -141,7 +143,10 @@ func editorLineAttributes(
             lineAttributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
             lineAttributes[.strikethroughColor] = tertiaryColor
         }
-        let syntaxKern = editorChecklistSyntaxKern(done: done, bodyFontSize: bodyFontSize)
+        let syntaxKern = editorChecklistSyntaxKern(
+            syntax: (lineText as NSString).substring(with: syntaxRange),
+            bodyFontSize: bodyFontSize
+        )
         return EditorLineAttributes(
             lineAttributes: lineAttributes,
             syntaxRange: NSRange(location: lineRange.location + syntaxRange.location, length: syntaxRange.length),
