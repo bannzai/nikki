@@ -9,6 +9,7 @@ import UIKit
 import AppKit
 #endif
 
+/// markdown の行の判定・属性の組み立て・引き直しの範囲を検証する。
 struct EditorMarkdownStylerTests {
     // MARK: - editorLineStyle
 

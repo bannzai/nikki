@@ -84,7 +84,3 @@ func editorCopyAttributedString(blocks: [Block]) -> NSAttributedString {
     }
     return result
 }
-
-// ブロック単位のコンテキストメニュー (editorBlockCopyContextMenu / editorCopyAllContextMenu) は
-// 単一テキストビュー化 (issue #111) で廃止した。「すべてコピー」はテキストビューの
-// 編集メニュー (iOS)・右クリックメニュー (macOS) から EditorTextView が提供する。

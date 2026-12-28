@@ -11,17 +11,21 @@ import AppKit
 /// 行頭の Backspace での行結合・行途中の Return での分割・↑↓ 移動・行またぎの選択・undo は
 /// テキストビュー標準の挙動として成立させる。記法の解釈と属性の組み立ては EditorMarkdownStyler が行う。
 struct EditorTextView {
+    /// 編集中の本文の markdown。
     @Binding var text: String
     /// 段落・チェックリストの文字の大きさ。設定「文字の大きさ」を反映する (見出しは見出しの書体で固定)。
     let bodyFontSize: CGFloat
 }
 
 /// 本文全体をコピーするメニュー項目の動作。テキストビューの編集メニュー (iOS) と
-/// 右クリックメニュー (macOS) から使う。ブロックのメニューだった「すべてコピー」(issue #100) の置き換え。
+/// 右クリックメニュー (macOS) から使う。
 private func editorCopyAll(markdown: String) {
     // 書き終えていない空のブロックは、日記への書き戻し (withoutEmptyText) と同様にコピーへ含めない。
     editorCopyBlocksToPasteboard(blocks: Block.blocks(fromMarkdown: markdown).withoutEmptyText)
 }
+
+/// テキストビューの端から本文までの余白。書きはじめの案内を本文の1行目に重ねる EditorPage からも使う。
+let editorTextInset = CGSize(width: 28, height: 10)
 
 /// チェックボックスの見た目の寸法。EditorCheckboxToggleStyle (SwiftUI 側) の見本(1j)の寸法と対応させる。
 private let editorCheckboxBoxSize: CGFloat = 19
@@ -77,8 +81,12 @@ extension EditorTextView: UIViewRepresentable {
         let textView = EditorUITextView(usingTextLayoutManager: true)
         textView.delegate = context.coordinator
         textView.backgroundColor = .clear
-        // 余白は置き換え前の EditorPage (ScrollView 内の padding 水平28・上10) に合わせる。
-        textView.textContainerInset = UIEdgeInsets(top: 10, left: 28, bottom: 10, right: 28)
+        textView.textContainerInset = UIEdgeInsets(
+            top: editorTextInset.height,
+            left: editorTextInset.width,
+            bottom: editorTextInset.height,
+            right: editorTextInset.width
+        )
         textView.textContainer.lineFragmentPadding = 0
         textView.keyboardDismissMode = .interactive
         textView.text = text
@@ -99,7 +107,7 @@ extension EditorTextView: UIViewRepresentable {
     func updateUIView(_ textView: UITextView, context: Context) {
         context.coordinator.parent = self
         // 自動ロック中 (RootPage が .disabled を適用し isEnabled が false) は編集とタップを止め、
-        // ロック画面の裏で本文が変わらないようにする (旧実装の NSEvent 監視の isEnabled 条件に相当)。
+        // ロック画面の裏で本文が変わらないようにする。
         if textView.isEditable != context.environment.isEnabled {
             textView.isEditable = context.environment.isEnabled
             textView.isUserInteractionEnabled = context.environment.isEnabled
@@ -123,7 +131,9 @@ extension EditorTextView: UIViewRepresentable {
 
     /// テキストビューと markdown Binding・装飾・チェックボックスのオーバーレイをつなぐ。
     final class Coordinator: NSObject, UITextViewDelegate {
+        /// 今の representable の値。更新のたびに差し替わる。
         var parent: EditorTextView
+        /// 編集しているテキストビュー。
         weak var textView: UITextView?
         /// 現在の装飾が使っている文字の大きさ。設定「文字の大きさ」の変更を検知して引き直すための目印。
         var styledBodyFontSize: CGFloat = 0
@@ -193,11 +203,10 @@ extension EditorTextView: UIViewRepresentable {
                 return
             }
             let nsText = textView.text as NSString
-            let lineRange = nsText.lineRange(for: clampedSelectedRange())
-            var contentRange = lineRange
-            if contentRange.length > 0, nsText.character(at: NSMaxRange(contentRange) - 1) == 0x0A {
-                contentRange.length -= 1
-            }
+            let contentRange = editorLineContentRange(
+                lineRange: nsText.lineRange(for: clampedSelectedRange()),
+                text: nsText
+            )
             textView.typingAttributes =
                 editorLineAttributes(
                     lineText: nsText.substring(with: contentRange),
@@ -250,7 +259,7 @@ extension EditorTextView: UIViewRepresentable {
         }
 
         /// チェックリスト行の「[ ]」⇔「[x]」を裏返す。文字数が変わらない置換のため、キャレットは動かさない。
-        private func toggleChecklistItem(syntaxRange: NSRange) {
+        func toggleChecklistItem(syntaxRange: NSRange) {
             guard let textView else {
                 return
             }
@@ -266,10 +275,9 @@ extension EditorTextView: UIViewRepresentable {
             else {
                 return
             }
-            let done = nsText.substring(with: stateRange).lowercased() == "x"
             // undo に乗る置換経路 (UITextInput.replace) を通し、置換後もキャレット位置を保つ。
             let selectedTextRange = textView.selectedTextRange
-            textView.replace(textRange, withText: done ? " " : "x")
+            textView.replace(textRange, withText: nsText.substring(with: stateRange).lowercased() == "x" ? " " : "x")
             textView.selectedTextRange = selectedTextRange
             parent.text = textView.text
             restyle(range: stateRange)
@@ -310,7 +318,7 @@ extension EditorTextView: UIViewRepresentable {
         }
 
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-            // ブロックのコンテキストメニューだった「すべてコピー」(issue #100) を編集メニューの末尾に置く。
+            // 「すべてコピー」を編集メニューの末尾に置く (issue #100)。
             UIMenu(
                 children: suggestedActions + [
                     UIAction(title: String(localized: "Copy All"), image: UIImage(systemName: InkIcons.copyAll)) { _ in
@@ -341,14 +349,15 @@ final class EditorUITextView: UITextView {
 
 /// チェックリスト行の記法「- [ ] 」に重ねて描画するチェックボックス。タップで完了を裏返す。
 /// このビューがタッチを受け取るため、記法の上のタップでキャレットは動かない。
-/// VoiceOver には項目名をラベルに持つオン/オフのトグルとして公開する (旧 EditorChecklistField の
-/// Toggle が持っていたアクセシビリティの置き換え)。
+/// VoiceOver には項目名をラベルに持つオン/オフのトグルとして公開する。
 final class EditorCheckboxOverlayView: UIView {
+    /// 項目が完了しているか。
     var done: Bool = false {
         didSet {
             accessibilityTraits = done ? [.toggleButton, .selected] : [.toggleButton]
         }
     }
+    /// 押された時に呼ばれる。完了の状態を裏返すのは呼ばれた側が行う。
     var onToggle: (() -> Void)?
     /// 項目の本文。VoiceOver がどの項目のチェックボックスかを読み上げられるようにする。
     var itemText: String = "" {
@@ -402,8 +411,7 @@ extension EditorTextView: NSViewRepresentable {
         // 「- [ ]」等の記法が自動置換 (スマート引用符・スマートダッシュ) で壊れないようにする。
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
-        // 余白は置き換え前の EditorPage (ScrollView 内の padding 水平28・上10) に合わせる。
-        textView.textContainerInset = NSSize(width: 28, height: 10)
+        textView.textContainerInset = editorTextInset
         textView.textContainer?.lineFragmentPadding = 0
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
@@ -437,8 +445,7 @@ extension EditorTextView: NSViewRepresentable {
             return
         }
         // 自動ロック中 (RootPage が .disabled を適用し isEnabled が false) は編集と選択を止め、
-        // first responder も解放して、ロック画面の裏へ届くキー入力で本文が変わらないようにする
-        // (旧実装の NSEvent 監視の isEnabled 条件に相当)。
+        // first responder も解放して、ロック画面の裏へ届くキー入力で本文が変わらないようにする。
         if textView.isEditable != context.environment.isEnabled {
             textView.isEditable = context.environment.isEnabled
             textView.isSelectable = context.environment.isEnabled
@@ -462,7 +469,9 @@ extension EditorTextView: NSViewRepresentable {
 
     /// テキストビューと markdown Binding・装飾・チェックボックスのオーバーレイをつなぐ。
     final class Coordinator: NSObject, NSTextViewDelegate {
+        /// 今の representable の値。更新のたびに差し替わる。
         var parent: EditorTextView
+        /// 編集しているテキストビュー。
         weak var textView: NSTextView?
         /// 現在の装飾が使っている文字の大きさ。設定「文字の大きさ」の変更を検知して引き直すための目印。
         var styledBodyFontSize: CGFloat = 0
@@ -529,11 +538,10 @@ extension EditorTextView: NSViewRepresentable {
                 return
             }
             let nsText = textView.string as NSString
-            let lineRange = nsText.lineRange(for: clampedSelectedRange())
-            var contentRange = lineRange
-            if contentRange.length > 0, nsText.character(at: NSMaxRange(contentRange) - 1) == 0x0A {
-                contentRange.length -= 1
-            }
+            let contentRange = editorLineContentRange(
+                lineRange: nsText.lineRange(for: clampedSelectedRange()),
+                text: nsText
+            )
             textView.typingAttributes =
                 editorLineAttributes(
                     lineText: nsText.substring(with: contentRange),
@@ -565,9 +573,8 @@ extension EditorTextView: NSViewRepresentable {
                     view.isHidden = true
                     continue
                 }
-                let rect = textView.convert(window.convertFromScreen(screenRect), from: nil)
                 view.isHidden = false
-                view.frame = rect
+                view.frame = textView.convert(window.convertFromScreen(screenRect), from: nil)
                 view.done = box.done
                 view.itemText = box.itemText
                 view.onToggle = { [weak self] in
@@ -581,7 +588,7 @@ extension EditorTextView: NSViewRepresentable {
         }
 
         /// チェックリスト行の「[ ]」⇔「[x]」を裏返す。文字数が変わらない置換のため、キャレットは動かさない。
-        private func toggleChecklistItem(syntaxRange: NSRange) {
+        func toggleChecklistItem(syntaxRange: NSRange) {
             guard let textView else {
                 return
             }
@@ -675,8 +682,7 @@ final class EditorNSTextView: NSTextView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        // ブロックのコンテキストメニューだった「すべてコピー」(issue #100) を、
-        // OS のテキスト編集メニューの末尾に足して提供する。
+        // 「すべてコピー」を OS のテキスト編集メニューの末尾に足す (issue #100)。
         let menu = super.menu(for: event)
         menu?.addItem(.separator())
         let copyAllItem = NSMenuItem(title: String(localized: "Copy All"), action: #selector(copyAllFromMenu(_:)), keyEquivalent: "")
@@ -693,10 +699,11 @@ final class EditorNSTextView: NSTextView {
 
 /// チェックリスト行の記法「- [ ] 」に重ねて描画するチェックボックス。クリックで完了を裏返す。
 /// このビューがクリックを受け取るため、記法の上のクリックでキャレットは動かない。
-/// VoiceOver には項目名をラベルに持つチェックボックスとして公開する (旧 EditorChecklistField の
-/// Toggle が持っていたアクセシビリティの置き換え)。
+/// VoiceOver には項目名をラベルに持つチェックボックスとして公開する。
 final class EditorCheckboxOverlayView: NSView {
+    /// 項目が完了しているか。
     var done: Bool = false
+    /// 押された時に呼ばれる。完了の状態を裏返すのは呼ばれた側が行う。
     var onToggle: (() -> Void)?
     /// 項目の本文。VoiceOver がどの項目のチェックボックスかを読み上げられるようにする。
     var itemText: String = ""

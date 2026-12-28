@@ -78,11 +78,13 @@ func editorHeadingTextFont(level: Int) -> EditorTextFont {
 /// 1行に適用する属性のまとまり。範囲は行内ではなくドキュメント全体の位置で持ち、
 /// EditorTextView がそのまま NSTextStorage へ適用できるようにする。
 struct EditorLineAttributes {
-    /// 行全体 (改行を除く) に適用する基本属性。
+    /// 行全体の範囲 (改行を除く)。
     var lineRange: NSRange
+    /// 行全体に適用する基本属性。
     var lineAttributes: [NSAttributedString.Key: Any]
-    /// 記法の範囲にだけ重ねる属性。記法の無い行は nil。
+    /// 記法の範囲。記法の無い行は nil。
     var syntaxRange: NSRange?
+    /// 記法の範囲にだけ重ねる属性。記法の無い行は nil。
     var syntaxAttributes: [NSAttributedString.Key: Any]?
 }
 
@@ -99,13 +101,12 @@ func editorLineAttributes(
     bodyFontSize: CGFloat,
     revealsSyntax: Bool
 ) -> EditorLineAttributes {
-    let style = editorLineStyle(lineText: lineText)
     let inkColor = EditorTextColor(Color.ink)
     let tertiaryColor = EditorTextColor(Color.inkTextTertiary)
 
     let paragraphStyle = NSMutableParagraphStyle()
 
-    switch style {
+    switch editorLineStyle(lineText: lineText) {
     case .heading(let level, let syntaxRange):
         return EditorLineAttributes(
             lineRange: lineRange,
@@ -188,6 +189,15 @@ func editorLineRevealsSyntax(lineRange: NSRange, selectedRange: NSRange, text: N
     return NSIntersectionRange(lineRange, selectedRange).length > 0
 }
 
+/// 行末の改行を除いた、行の文字の範囲。改行の無い最終行は lineRange のまま返す。
+/// - Parameter lineRange: 行末の改行を含む行の範囲。
+func editorLineContentRange(lineRange: NSRange, text: NSString) -> NSRange {
+    if lineRange.length > 0, text.character(at: NSMaxRange(lineRange) - 1) == 0x0A {
+        return NSRange(location: lineRange.location, length: lineRange.length - 1)
+    }
+    return lineRange
+}
+
 /// range を含む行範囲の装飾を引き直す。文字は一切変更せず、属性だけを貼り直す。
 /// IME 変換中の行 (markedRange と交差する行) は、変換中テキストの下線などの属性を壊さないよう触らない。
 func editorRestyle(
@@ -199,11 +209,12 @@ func editorRestyle(
 ) {
     let nsText = textStorage.string as NSString
     let clampedLocation = min(max(0, range.location), nsText.length)
-    let clampedRange = NSRange(
-        location: clampedLocation,
-        length: min(max(0, range.length), nsText.length - clampedLocation)
+    let styleRange = nsText.lineRange(
+        for: NSRange(
+            location: clampedLocation,
+            length: min(max(0, range.length), nsText.length - clampedLocation)
+        )
     )
-    let styleRange = nsText.lineRange(for: clampedRange)
 
     textStorage.beginEditing()
     var location = styleRange.location
@@ -214,11 +225,7 @@ func editorRestyle(
         if let markedRange, NSIntersectionRange(lineRange, markedRange).length > 0 {
             continue
         }
-        // 行末の改行を除いた、行の文字の範囲。
-        var contentRange = lineRange
-        if contentRange.length > 0, nsText.character(at: NSMaxRange(contentRange) - 1) == 0x0A {
-            contentRange.length -= 1
-        }
+        let contentRange = editorLineContentRange(lineRange: lineRange, text: nsText)
         let attributes = editorLineAttributes(
             lineText: nsText.substring(with: contentRange),
             lineRange: contentRange,
@@ -242,6 +249,7 @@ func editorRestyle(
 struct EditorChecklistBox: Equatable {
     /// 記法「- [ ] 」のドキュメント内の範囲。この矩形に重ねてチェックボックスを描く。
     var syntaxRange: NSRange
+    /// 項目が完了しているか。
     var done: Bool
     /// 項目の本文 (記法より後ろの文字)。VoiceOver がチェックボックスを項目名で読み上げるために使う。
     var itemText: String
@@ -258,10 +266,7 @@ func editorChecklistBoxes(text: NSString, selectedRange: NSRange) -> [EditorChec
         if editorLineRevealsSyntax(lineRange: lineRange, selectedRange: selectedRange, text: text) {
             continue
         }
-        var contentRange = lineRange
-        if contentRange.length > 0, text.character(at: NSMaxRange(contentRange) - 1) == 0x0A {
-            contentRange.length -= 1
-        }
+        let contentRange = editorLineContentRange(lineRange: lineRange, text: text)
         let lineText = text.substring(with: contentRange)
         if case .checklistItem(let done, let syntaxRange) = editorLineStyle(lineText: lineText) {
             boxes.append(
