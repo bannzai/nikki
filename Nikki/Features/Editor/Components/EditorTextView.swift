@@ -467,8 +467,10 @@ extension EditorTextView: UIViewRepresentable {
 
 /// 配置の変化とショートカットをコーディネータへ伝えるテキストビュー。
 final class EditorUITextView: UITextView {
-    /// コピー・切り取りの書き込み先。
-    var copyPasteboard: UIPasteboard = .general
+    /// コピー・切り取りの書き込み先。nil の時は共有のペーストボードに書き込む。
+    /// init(usingTextLayoutManager:) で作ると Swift で書いた初期値が入らず 0 で埋まる (iOS 27 の Simulator で実測) ため、
+    /// 初期値を持たせず nil で表す。
+    var copyPasteboard: UIPasteboard?
     /// 配置のたびに呼ばれる (大きさの変化・スクロール・行の高さの確定)。重ねた表示を行の位置に置き直すのに使う。
     var onLayout: (() -> Void)?
     /// 自身の大きさが変わった後の runloop で呼ばれる。幅が変わると行の折り返しと高さが変わるため、作り直しに使う。
@@ -515,7 +517,7 @@ final class EditorUITextView: UITextView {
     /// リッチテキストとして渡すため使わない。
     override func copy(_ sender: Any?) {
         if !selectedMarkdown.isEmpty {
-            editorCopyToPasteboard(markdown: selectedMarkdown, pasteboard: copyPasteboard)
+            editorCopyToPasteboard(markdown: selectedMarkdown, pasteboard: copyPasteboard ?? .general)
         }
     }
 
@@ -525,7 +527,7 @@ final class EditorUITextView: UITextView {
         let cutMarkdown = selectedMarkdown
         super.cut(sender)
         if !cutMarkdown.isEmpty {
-            editorCopyToPasteboard(markdown: cutMarkdown, pasteboard: copyPasteboard)
+            editorCopyToPasteboard(markdown: cutMarkdown, pasteboard: copyPasteboard ?? .general)
         }
     }
 

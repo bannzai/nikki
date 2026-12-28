@@ -542,6 +542,16 @@ struct EditorTextViewTests {
         UIPasteboard.remove(withName: pasteboard.name)
     }
 
+    @Test("書き込み先を決めていないテキストビューは、共有のペーストボードにコピーする")
+    func selectionCopyWritesToGeneralPasteboard() {
+        let editing = Editing(markdown: "# 朝", caretLocation: 0)
+        editing.textView.selectedRange = NSRange(location: 0, length: 3)
+        let changeCount = UIPasteboard.general.changeCount
+        editing.textView.copy(nil)
+        // 中身を読むと OS がペーストの許可を求めることがあるため、変わった回数だけを見る。
+        #expect(UIPasteboard.general.changeCount > changeCount)
+    }
+
     @Test("選択範囲のコピーと切り取りは、記法の付いたテキストとリッチテキストの両方を書き込む。選択が無い時は書き込まない")
     func selectionCopyWritesTextAndRichText() {
         let editing = Editing(markdown: "# 朝\n- [ ] 麦茶\n夜", caretLocation: 0)
