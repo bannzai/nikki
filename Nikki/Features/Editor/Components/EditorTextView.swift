@@ -86,8 +86,8 @@ extension EditorTextView: UIViewRepresentable {
         textView.smartQuotesType = .no
         textView.smartDashesType = .no
         textView.text = text
-        textView.onLayoutSizeChange = { [weak coordinator = context.coordinator] in
-            coordinator?.updateCheckboxes()
+        textView.onLayout = { [weak coordinator = context.coordinator] in
+            coordinator?.placeCheckboxes()
         }
         context.coordinator.textView = textView
         context.coordinator.restyleAll()
@@ -141,6 +141,8 @@ extension EditorTextView: UIViewRepresentable {
         var revealedLineRange = NSRange(location: 0, length: 0)
         /// チェックボックスのオーバーレイ。行数の増減に合わせて使い回す。
         var checkboxViews: [EditorCheckboxOverlayView] = []
+        /// チェックボックスを重ねる行。checkboxViews と先頭から対応する。
+        var boxes: [EditorChecklistBox] = []
 
         // parent (representable の値) を後から差し替えるため memberwise ではなくカスタム init にする。
         init(parent: EditorTextView) {
@@ -224,41 +226,46 @@ extension EditorTextView: UIViewRepresentable {
                 ).lineAttributes
         }
 
-        /// チェックボックスのオーバーレイを、カーソルの無いチェックリスト行の記法の位置へ並べ直す。
+        /// チェックボックスを、カーソルの無いチェックリスト行に合わせて作り直す。位置は placeCheckboxes で決める。
         func updateCheckboxes() {
             guard let textView else {
                 return
             }
-            textView.layoutIfNeeded()
-            let boxes = editorChecklistBoxes(text: textView.text as NSString, selectedRange: textView.selectedRange)
+            boxes = editorChecklistBoxes(text: textView.text as NSString, selectedRange: textView.selectedRange)
             for (index, box) in boxes.enumerated() {
-                let view: EditorCheckboxOverlayView
-                if index < checkboxViews.count {
-                    view = checkboxViews[index]
-                } else {
-                    view = EditorCheckboxOverlayView()
-                    checkboxViews.append(view)
-                    textView.addSubview(view)
+                if index >= checkboxViews.count {
+                    checkboxViews.append(EditorCheckboxOverlayView())
+                    textView.addSubview(checkboxViews[index])
                 }
-                if let start = textView.position(from: textView.beginningOfDocument, offset: box.syntaxRange.location),
-                    let end = textView.position(from: textView.beginningOfDocument, offset: NSMaxRange(box.syntaxRange)),
-                    let rect = textView.textRange(from: start, to: end).map({ textView.firstRect(for: $0) }),
-                    !rect.isNull, !rect.isInfinite, rect.width > 0
+                checkboxViews[index].done = box.done
+                checkboxViews[index].itemText = box.itemText
+                checkboxViews[index].onToggle = { [weak self] in
+                    self?.toggleChecklistItem(syntaxRange: box.syntaxRange)
+                }
+                checkboxViews[index].setNeedsDisplay()
+            }
+            placeCheckboxes()
+        }
+
+        /// チェックボックスを、今の配置での記法の位置に置く。画面外の行は高さが概算で、スクロールで確定すると
+        /// 前後の行の位置も動くため、配置のたびに呼び、配置が確定した行のものだけを表示する。
+        func placeCheckboxes() {
+            guard let textView, let textLayoutManager = textView.textLayoutManager else {
+                return
+            }
+            // 見えている行の配置を先に確定させる。確定させないと、スクロールで見え始めた行に出ない。
+            textLayoutManager.ensureLayout(
+                for: textView.bounds.offsetBy(dx: -textView.textContainerInset.left, dy: -textView.textContainerInset.top)
+            )
+            for (index, view) in checkboxViews.enumerated() {
+                if index < boxes.count,
+                    let syntaxFrame = editorTextFrame(textLayoutManager: textLayoutManager, range: boxes[index].syntaxRange)
                 {
                     view.isHidden = false
-                    view.frame = rect
-                    view.done = box.done
-                    view.itemText = box.itemText
-                    view.onToggle = { [weak self] in
-                        self?.toggleChecklistItem(syntaxRange: box.syntaxRange)
-                    }
-                    view.setNeedsDisplay()
+                    view.frame = syntaxFrame.offsetBy(dx: textView.textContainerInset.left, dy: textView.textContainerInset.top)
                 } else {
                     view.isHidden = true
                 }
-            }
-            for extraView in checkboxViews.dropFirst(boxes.count) {
-                extraView.isHidden = true
             }
         }
 
@@ -376,17 +383,14 @@ extension EditorTextView: UIViewRepresentable {
     }
 }
 
-/// レイアウトの変化 (画面回転・キーボードによる縮み等) をコーディネータへ伝えるテキストビュー。
-/// スクロールでは通知しない (チェックボックスは本文と同じ座標系に置かれ、スクロールに追随するため)。
+/// 配置の変化をコーディネータへ伝えるテキストビュー。
 final class EditorUITextView: UITextView {
-    /// 自身の大きさが変わった直後に呼ばれる。チェックボックスの並べ直しに使う。
-    var onLayoutSizeChange: (() -> Void)?
+    /// 配置のたびに呼ばれる (大きさの変化・スクロール・行の高さの確定)。チェックボックスを行の位置に置き直すのに使う。
+    var onLayout: (() -> Void)?
     /// 画面を開いた時と、テンプレート一覧から戻った時に、window に付いた後で呼ばれる。
     var onWindowAttach: (() -> Void)?
     /// ハードウェアキーボードの ⌘Return・⌘L が押された時に呼ばれる。
     var onChecklistToggle: (() -> Void)?
-    /// 前回レイアウト時の大きさ。スクロール (bounds の origin だけの変化) と区別する。
-    private var layoutedSize: CGSize = .zero
 
     /// 標準のショートカットに、選択している行のチェックボックスの切り替えを足して返す。
     override var keyCommands: [UIKeyCommand]? {
@@ -420,10 +424,7 @@ final class EditorUITextView: UITextView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if bounds.size != layoutedSize {
-            layoutedSize = bounds.size
-            onLayoutSizeChange?()
-        }
+        onLayout?()
     }
 }
 
@@ -663,9 +664,12 @@ extension EditorTextView: NSViewRepresentable {
                     checkboxViews.append(view)
                     textView.addSubview(view)
                 }
-                let syntaxRect = rect(textLayoutManager: textLayoutManager, range: box.syntaxRange)
-                view.isHidden = syntaxRect.isEmpty
-                view.frame = syntaxRect
+                if let syntaxFrame = editorTextFrame(textLayoutManager: textLayoutManager, range: box.syntaxRange) {
+                    view.isHidden = false
+                    view.frame = syntaxFrame.offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
+                } else {
+                    view.isHidden = true
+                }
                 view.done = box.done
                 view.itemText = box.itemText
                 view.onToggle = { [weak self] in
@@ -676,25 +680,6 @@ extension EditorTextView: NSViewRepresentable {
             for extraView in checkboxViews.dropFirst(boxes.count) {
                 extraView.isHidden = true
             }
-        }
-
-        /// range の文字がテキストビューの座標で占める矩形。範囲が本文の外の時は空の矩形を返す。
-        /// NSTextView の firstRect は画面の外の行で空の矩形を返す (macOS 26.6 で実測) ため、配置から直接求める。
-        private func rect(textLayoutManager: NSTextLayoutManager, range: NSRange) -> CGRect {
-            var rect = CGRect.zero
-            if let textView,
-                let start = textLayoutManager.location(textLayoutManager.documentRange.location, offsetBy: range.location),
-                let textRange = NSTextRange(
-                    location: start,
-                    end: textLayoutManager.location(start, offsetBy: range.length)
-                )
-            {
-                textLayoutManager.enumerateTextSegments(in: textRange, type: .standard) { _, segmentRect, _, _ in
-                    rect = segmentRect.offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
-                    return false
-                }
-            }
-            return rect
         }
 
         /// チェックリスト行の「[ ]」⇔「[x]」を裏返す。文字数が変わらない置換のため、キャレットは動かさない。
@@ -791,7 +776,7 @@ extension EditorTextView: NSViewRepresentable {
 
 /// 右クリックメニューへ「すべてコピー」を足し、レイアウトの変化をコーディネータへ伝えるテキストビュー。
 final class EditorNSTextView: NSTextView {
-    /// 自身の大きさが変わった直後に呼ばれる。チェックボックスの並べ直しに使う。
+    /// 自身の大きさが変わった後の runloop で呼ばれる。チェックボックスの並べ直しに使う。
     var onLayoutSizeChange: (() -> Void)?
     /// 画面を開いた時と、テンプレート一覧から戻った時に、window に付いた後で呼ばれる。
     /// 一覧を開いている間に本文や幅が変わることがあるため、チェックボックスの並べ直しにも使う。
@@ -818,7 +803,13 @@ final class EditorNSTextView: NSTextView {
         super.layout()
         if frame.size != layoutedSize {
             layoutedSize = frame.size
-            onLayoutSizeChange?()
+            // 配置の処理の最中に本文全体の配置を確定させると、本文の文字が描かれなくなった (macOS 26.6 で実測)。
+            // 配置が終わった次の runloop で並べ直し、見えている範囲を描き直させる。
+            DispatchQueue.main.async { [weak self] in
+                self?.onLayoutSizeChange?()
+                self?.needsLayout = true
+                self?.needsDisplay = true
+            }
         }
     }
 

@@ -171,6 +171,48 @@ struct EditorTextViewTests {
         )
     }
 
+    @Test("長い本文を下端から上へスクロールしても、見えているチェックリスト行にチェックボックスが出て、位置が行とそろう")
+    func checkboxesFollowLinesWhileScrollingUp() {
+        // 折り返す段落を混ぜ、画面外の行の高さが概算とずれるようにする。
+        let editing = Editing(
+            markdown: (0..<100).map {
+                String(repeating: "折り返す長い段落。", count: 6) + "\n- [ ] 項目 \($0)\n"
+            }.joined(),
+            caretLocation: 0
+        )
+        editing.textView.onLayout = { editing.coordinator.placeCheckboxes() }
+        // 画面に載せないと、OS が見える範囲だけを配置する動きにならない。
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
+        window.rootViewController = UIViewController()
+        window.rootViewController?.view.addSubview(editing.textView)
+        window.isHidden = false
+        editing.textView.layoutIfNeeded()
+        editing.textView.scrollRangeToVisible(NSRange(location: (editing.textView.text as NSString).length, length: 0))
+        editing.textView.layoutIfNeeded()
+        for _ in 0..<20 {
+            editing.textView.contentOffset.y -= 300
+            editing.textView.layoutIfNeeded()
+            let visibleIndices = editing.coordinator.checkboxViews.indices.filter {
+                !editing.coordinator.checkboxViews[$0].isHidden
+                    && editing.textView.bounds.contains(editing.coordinator.checkboxViews[$0].frame)
+            }
+            // 1 組 (折り返す段落・項目) の高さは画面の半分に満たないため、必ず 1 つ以上の項目が見える。
+            #expect(!visibleIndices.isEmpty)
+            for index in visibleIndices {
+                let frame = editing.coordinator.checkboxViews[index].frame
+                let syntaxRange = editing.coordinator.boxes[index].syntaxRange
+                // チェックボックスの中心にある文字が、その項目の記法になっている。
+                #expect(
+                    editing.textView.closestPosition(to: CGPoint(x: frame.midX, y: frame.midY)).map {
+                        (syntaxRange.location...NSMaxRange(syntaxRange))
+                            .contains(editing.textView.offset(from: editing.textView.beginningOfDocument, to: $0))
+                    } == true
+                )
+            }
+        }
+        window.isHidden = true
+    }
+
     @Test("CRLF と CR の入った文字を入れると、LF にそろう")
     func carriageReturnsAreNormalized() {
         let editing = Editing(markdown: "", caretLocation: 0)

@@ -252,6 +252,25 @@ func editorRestyle(
     textStorage.endEditing()
 }
 
+/// range の文字が、本文の配置の中で占める矩形。range が本文の外の時と、画面から離れていて行の配置が
+/// まだ確定していない (矩形が概算の) 時は nil を返す。
+/// テキストビューの firstRect は、見えていない行・見え始めた行で空の矩形を返す (macOS 26.6・iOS 26.5 で実測)
+/// ため、配置から直接求める。
+func editorTextFrame(textLayoutManager: NSTextLayoutManager, range: NSRange) -> CGRect? {
+    guard let start = textLayoutManager.location(textLayoutManager.documentRange.location, offsetBy: range.location),
+        let textRange = NSTextRange(location: start, end: textLayoutManager.location(start, offsetBy: range.length)),
+        textLayoutManager.textLayoutFragment(for: start)?.state == .layoutAvailable
+    else {
+        return nil
+    }
+    var frame: CGRect?
+    textLayoutManager.enumerateTextSegments(in: textRange, type: .standard) { _, segmentFrame, _, _ in
+        frame = segmentFrame
+        return false
+    }
+    return frame
+}
+
 /// チェックボックスを重ねて描画するチェックリスト行の情報。
 struct EditorChecklistBox: Equatable {
     /// 記法「- [ ] 」のドキュメント内の範囲。この矩形に重ねてチェックボックスを描く。
