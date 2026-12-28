@@ -698,7 +698,7 @@ extension EditorTextView: NSViewRepresentable {
 
 /// 右クリックメニューへ「すべてコピー」を足し、レイアウトの変化をコーディネータへ伝えるテキストビュー。
 final class EditorNSTextView: NSTextView {
-    /// 自身の大きさが変わった直後に呼ばれる。チェックボックスの並べ直しに使う。
+    /// 自身の大きさが変わった後の runloop で呼ばれる。チェックボックスの並べ直しに使う。
     var onLayoutSizeChange: (() -> Void)?
     /// 画面を開いた時と、テンプレート一覧から戻った時に、window に付いた後で呼ばれる。
     /// 一覧を開いている間に本文や幅が変わることがあるため、チェックボックスの並べ直しにも使う。
@@ -710,7 +710,13 @@ final class EditorNSTextView: NSTextView {
         super.layout()
         if frame.size != layoutedSize {
             layoutedSize = frame.size
-            onLayoutSizeChange?()
+            // 配置の処理の最中に本文全体の配置を確定させると、本文の文字が描かれなくなった (macOS 26.6 で実測)。
+            // 配置が終わった次の runloop で並べ直し、見えている範囲を描き直させる。
+            DispatchQueue.main.async { [weak self] in
+                self?.onLayoutSizeChange?()
+                self?.needsLayout = true
+                self?.needsDisplay = true
+            }
         }
     }
 
