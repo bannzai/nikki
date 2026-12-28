@@ -119,6 +119,7 @@ struct EditorHTMLCardTests {
         arguments: [
             "<details><summary>メモ</summary></DETAILS>", "<details><summary>メモ</summary></details > ",
             "<details><summary>メモ</summary>", "<details><summary>メモ</summary></details-panel> 朝",
+            "<details title=\"</DETAILS>\"><summary>メモ</summary></details>",
         ]
     )
     func detailsWithoutTextAfterClosingTagIsCard(lineText: String) {
