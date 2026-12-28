@@ -717,7 +717,7 @@ struct EditorTextViewTests {
         #expect(markdown == "<details open><summary>メモ</summary></details>\n朝さくら")
         coordinator.cardViews[0].rootView.onEdit()
         #expect(textView.selectedRange() == NSRange(location: 45, length: 0))
-        #expect(coordinator.cardViews.allSatisfy(\.isHidden))
+        #expect(coordinator.cardViews.map(\.isHidden) == [true, true])
     }
 
     @Test("Return での継続と切り替えを、取り消しとやり直しで行き来できる")
