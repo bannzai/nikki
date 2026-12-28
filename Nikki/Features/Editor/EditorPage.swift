@@ -138,7 +138,7 @@ func editorDraftMarkdown(bodyMarkdown: String) -> String {
 }
 
 /// 編集中の本文から、保存する本文を作る。改行と空行は書いたとおりに残し、
-/// 記法だけが残った行と、本文の前後の空の行を取り除く。
+/// 記法だけが残った行と、本文の前後の空の行 (空白だけの行を含む) を取り除く。
 func editorBodyMarkdown(draftMarkdown: String) -> String {
     draftMarkdown
         .components(separatedBy: "\n")
@@ -146,6 +146,9 @@ func editorBodyMarkdown(draftMarkdown: String) -> String {
             line.trimmingCharacters(in: .whitespaces).isEmpty
                 || !Block.blocks(fromMarkdown: line).withoutEmptyText.isEmpty
         }
+        .trimmingPrefix { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+        .reversed()
+        .trimmingPrefix { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+        .reversed()
         .joined(separator: "\n")
-        .trimmingCharacters(in: .newlines)
 }

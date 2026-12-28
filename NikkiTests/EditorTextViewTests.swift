@@ -28,6 +28,12 @@ struct EditorDraftTests {
         #expect(editorBodyMarkdown(draftMarkdown: editorDraftMarkdown(bodyMarkdown: markdown)) == markdown)
     }
 
+    @Test("前後の空白だけの行は保存せず、本文の途中の空白だけの行と行頭の字下げは残す")
+    func blankBoundaryLinesAreDropped() {
+        #expect(editorBodyMarkdown(draftMarkdown: " \n　朝\n \n昼\n \n\n") == "　朝\n \n昼")
+        #expect(editorBodyMarkdown(draftMarkdown: "  ") == "")
+    }
+
     @Test("記法だけが残った行は保存しない")
     func emptyBlocksAreDropped() {
         #expect(editorBodyMarkdown(draftMarkdown: "朝\n\n# \n\n- [ ] \n") == "朝")
