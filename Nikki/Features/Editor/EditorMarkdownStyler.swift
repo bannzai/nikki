@@ -25,7 +25,8 @@ enum EditorLineStyle: Equatable {
     /// チェックリスト行。syntaxRange は行内の「- [ ] 」の範囲で、カーソルの無い行では
     /// 文字を隠してチェックボックスを重ねて描画する。
     case checklistItem(done: Bool, syntaxRange: NSRange)
-    /// img・details の行。カーソルのある行では生の HTML を等幅書体で見せ、離れた行では隠してカードを重ねて表示する。
+    /// img・details の行。HTML のまま見せる行 (editorHTMLLineRevealsSource) では生の HTML を等幅書体で見せ、
+    /// ほかの行では隠してカードを重ねて表示する。
     case html
     /// 通常の段落行。
     case paragraph
@@ -103,8 +104,8 @@ struct EditorLineAttributes {
 ///   - lineText: 行の文字 (改行は含まない)。
 ///   - lineRange: ドキュメント内での行の範囲 (改行は含まない)。
 ///   - bodyFontSize: 段落・チェックリストの文字の大きさ。設定「文字の大きさ」を反映する。
-///   - revealsSyntax: カーソルのある行かどうか。Obsidian の Live Preview と同じく、
-///     カーソルのある行では記法を生のまま (グレーで) 見せ、離れた行では隠す。
+///   - revealsSyntax: 記法を生のまま見せるか。Obsidian の Live Preview と同じく、カーソルのある行では見せ、
+///     離れた行では隠す。img・details の行では、カーソルが離れていても見せる行がある (editorHTMLLineRevealsSource)。
 func editorLineAttributes(
     lineText: String,
     lineRange: NSRange,

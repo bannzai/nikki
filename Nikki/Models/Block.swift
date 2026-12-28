@@ -262,16 +262,18 @@ nonisolated extension Block {
         )
     }
 
-    /// img・details の行の、タグの外 (img のタグか </details> より後ろ) に空白以外の文字があるか。
-    /// タグが閉じていない行では false を返す。
+    /// img・details の行の、タグの外 (img のタグか details の閉じタグより後ろ) に空白以外の文字があるか。
+    /// img のタグが閉じていない行 (引用符の閉じ忘れなど) は、どこまでがタグかを決められないため、あるものとして true を返す。
+    /// 閉じタグの無い details の行は、複数の行に分けて書く普通の形のため false を返す。
     static func hasTextOutsideTag(htmlLine: String) -> Bool {
         if hasTag(name: "img", line: htmlLine) {
             if let tagEnd = tagEnd(line: htmlLine, start: htmlLine.startIndex) {
                 return !htmlLine[tagEnd...].dropFirst().allSatisfy(\.isWhitespace)
             }
-            return false
+            return true
         }
-        if let closingTagRange = htmlLine.range(of: "</details>") {
+        // HTML の閉じタグは、タグ名の大文字と小文字を区別せず、> の前の空白を許す。
+        if let closingTagRange = htmlLine.range(of: "</details\\s*>", options: [.regularExpression, .caseInsensitive]) {
             return !htmlLine[closingTagRange.upperBound...].allSatisfy(\.isWhitespace)
         }
         return false

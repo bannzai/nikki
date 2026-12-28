@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// カーソルの無い img・details の行に重ねて表示するカード。
+/// img・details の行のうち、HTML のまま見せる行 (editorHTMLLineRevealsSource) を除いた行に重ねて表示するカード。
 struct EditorHTMLCard: Equatable {
     /// カードを重ねる行のドキュメント内の範囲 (改行は含まない)。
     var lineRange: NSRange
@@ -8,8 +8,8 @@ struct EditorHTMLCard: Equatable {
     var lineText: String
 }
 
-/// カードを重ねる行 (カーソルの無い img・details の行) を本文全体から列挙する。
-/// カーソルのある行は HTML を生で見せて編集できるようにするため重ねない。
+/// カードを重ねる行を本文全体から、出現順に列挙する。img・details の行のうち、
+/// editorHTMLLineRevealsSource が HTML のまま見せるとした行は含めない。
 func editorHTMLCards(text: NSString, selectedRange: NSRange) -> [EditorHTMLCard] {
     var cards: [EditorHTMLCard] = []
     var location = 0
@@ -30,7 +30,7 @@ func editorHTMLCards(text: NSString, selectedRange: NSRange) -> [EditorHTMLCard]
 /// img・details の行を、カードにせず HTML のまま見せるか。カーソルのある行のほか、段落の一部だけの行 (U+2028 で
 /// 区切られた行) と、垂直タブ・改ページの混ざる行も含む。行の高さは段落ごとにしか持たせられず、カードの場所を
 /// 空けられないため。また、パーサは垂直タブ・改ページでもブロックを分け、後ろの文字がカードに隠れるため。
-/// 同じ理由で、タグの外に文字のある行 (画像の後ろに文を続けた行) も含む。
+/// 同じ理由で、タグの外に文字のある行 (画像の後ろに文を続けた行) と、タグの閉じていない img の行も含む。
 /// - Parameter lineRange: 行末の改行を含む行の範囲。
 func editorHTMLLineRevealsSource(lineRange: NSRange, selectedRange: NSRange, text: NSString) -> Bool {
     editorLineRevealsSyntax(lineRange: lineRange, selectedRange: selectedRange, text: text)
