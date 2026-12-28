@@ -67,11 +67,12 @@ func editorChecklistToggleEdit(text: NSString, selectedRange: NSRange) -> Editor
     let selectedLineRange = text.lineRange(for: selectedRange)
     let targetRange = editorLineContentRange(lineRange: selectedLineRange, text: text)
     var lineRanges: [NSRange] = []
+    var location = selectedLineRange.location
     repeat {
-        lineRanges.append(
-            text.lineRange(for: NSRange(location: lineRanges.last.map(NSMaxRange) ?? selectedLineRange.location, length: 0))
-        )
-    } while lineRanges.last.map(NSMaxRange) ?? 0 < NSMaxRange(selectedLineRange)
+        let lineRange = text.lineRange(for: NSRange(location: location, length: 0))
+        lineRanges.append(lineRange)
+        location = NSMaxRange(lineRange)
+    } while location < NSMaxRange(selectedLineRange)
     let contentRanges = lineRanges.map { editorLineContentRange(lineRange: $0, text: text) }
     let lineTexts = contentRanges.map { text.substring(with: $0) }
     let lineStyles = lineTexts.map { editorLineStyle(lineText: $0) }

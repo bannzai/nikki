@@ -274,11 +274,14 @@ struct EditorTextViewTests {
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
         let coordinator = try #require(editorTextView(rootView: window)?.delegate as? EditorTextView.Coordinator)
+        // 最初の配置の後に予約される並べ直しを済ませ、色を変えた後の更新だけを見る。
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
         coordinator.updateOverlays()
         #expect(coordinator.cardControllers.map(\.rootView.paperColor) == [.red])
         hostingController.rootView = editor.environment(\.paperColor, .blue)
-        // SwiftUI の更新は次の runloop で届く。
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        // SwiftUI の更新は、次の配置で届く。
+        hostingController.view.setNeedsLayout()
+        hostingController.view.layoutIfNeeded()
         #expect(coordinator.cardControllers.map(\.rootView.paperColor) == [.blue])
         window.isHidden = true
     }
@@ -660,6 +663,59 @@ struct EditorTextViewTests {
         #expect(markdown == "- [ ] 麦茶\n- [ ] ")
         textView.onChecklistToggle?()
         #expect(markdown == "- [ ] 麦茶\n- [x] ")
+    }
+
+    @Test("紙の色が変わると、カードの地の色も変わる")
+    func cardFollowsPaperColor() throws {
+        let editor = EditorTextView(text: .constant("<img alt=\"夕焼け\">\n朝"), bodyFontSize: 15)
+        let hostingView = NSHostingView(rootView: editor.environment(\.paperColor, .red))
+        hostingView.frame = NSRect(x: 0, y: 0, width: 375, height: 600)
+        let window = NSWindow(contentRect: hostingView.frame, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = hostingView
+        hostingView.layoutSubtreeIfNeeded()
+        // SwiftUI の更新と、大きさの変化の後の並べ直しは次の runloop で届く。
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+        let coordinator = try #require(editorTextView(rootView: hostingView)?.delegate as? EditorTextView.Coordinator)
+        #expect(coordinator.cardViews.map(\.rootView.paperColor) == [.red])
+        hostingView.rootView = editor.environment(\.paperColor, .blue)
+        // SwiftUI の更新は、次の配置で届く。
+        hostingView.needsLayout = true
+        hostingView.layoutSubtreeIfNeeded()
+        #expect(coordinator.cardViews.map(\.rootView.paperColor) == [.blue])
+    }
+
+    @Test("画面の外のカードから HTML の編集に移ると、キャレットの行が見える位置に来る")
+    func editingFromCardRevealsCaret() throws {
+        let hostingView = NSHostingView(
+            rootView: EditorTextView(
+                text: .constant((0..<60).map { "段落 \($0)\n" }.joined() + "<img alt=\"写真\">\n朝"),
+                bodyFontSize: 15
+            )
+        )
+        hostingView.frame = NSRect(x: 0, y: 0, width: 375, height: 600)
+        let window = NSWindow(contentRect: hostingView.frame, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = hostingView
+        hostingView.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+        let textView = try #require(editorTextView(rootView: hostingView))
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        textView.scrollToBeginningOfDocument(nil)
+        let coordinator = try #require(textView.delegate as? EditorTextView.Coordinator)
+        coordinator.updateCards()
+        #expect(!textView.visibleRect.intersects(coordinator.cardViews[0].frame))
+        coordinator.cardViews[0].rootView.onEdit()
+        #expect(
+            try textView.visibleRect.intersects(
+                #require(
+                    editorLineFrame(
+                        textLayoutManager: #require(textView.textLayoutManager),
+                        location: textView.selectedRange().location - 1
+                    )
+                ).offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
+            )
+        )
     }
 
     /// rootView の下にあるエディタのテキストビュー。無い時は nil を返す。

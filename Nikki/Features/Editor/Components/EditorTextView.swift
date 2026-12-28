@@ -797,6 +797,7 @@ extension EditorTextView: NSViewRepresentable {
                 cardViews[index].rootView = cardView(card: card)
                 let lineFrame = editorLineFrame(textLayoutManager: textLayoutManager, location: card.lineRange.location)
                 cardViews[index].isHidden = lineFrame == nil
+                // 行の位置や幅が取れない時の 0 は、上で隠すか幅が無いため画面に出ない値。
                 cardViews[index].frame = CGRect(
                     x: textView.textContainerOrigin.x,
                     y: textView.textContainerOrigin.y + (lineFrame?.minY ?? 0) + editorHTMLCardVerticalSpacing,

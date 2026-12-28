@@ -262,6 +262,21 @@ nonisolated extension Block {
         )
     }
 
+    /// img・details の行の、タグの外 (img のタグか </details> より後ろ) に空白以外の文字があるか。
+    /// タグが閉じていない行では false を返す。
+    static func hasTextOutsideTag(htmlLine: String) -> Bool {
+        if hasTag(name: "img", line: htmlLine) {
+            if let tagEnd = tagEnd(line: htmlLine, start: htmlLine.startIndex) {
+                return !htmlLine[tagEnd...].dropFirst().allSatisfy(\.isWhitespace)
+            }
+            return false
+        }
+        if let closingTagRange = htmlLine.range(of: "</details>") {
+            return !htmlLine[closingTagRange.upperBound...].allSatisfy(\.isWhitespace)
+        }
+        return false
+    }
+
     /// タグ名がちょうど name の開始タグで始まる行かどうか。<details-panel> や <img-card> のような
     /// name を接頭辞に持つ別タグを誤認しないよう、タグ名の直後が空白・>・/> であることまで見る。
     private static func hasTag(name: String, line: String) -> Bool {

@@ -92,11 +92,37 @@ struct EditorHTMLCardTests {
         )
     }
 
+    @Test(
+        "タグの後ろに文を続けた行は、文が隠れないようカードにしない",
+        arguments: [
+            "<img alt=\"a > b\">きれいだった", "<img alt=\"a\"><img alt=\"b\">", "<details><summary>メモ</summary></details> 朝",
+        ]
+    )
+    func lineWithTextOutsideTagIsNotCard(lineText: String) {
+        let text = lineText + "\n夜"
+        let selectedRange = NSRange(location: (text as NSString).length, length: 0)
+        #expect(editorHTMLCards(text: text as NSString, selectedRange: selectedRange).isEmpty)
+        let textStorage = NSTextStorage(string: text)
+        editorRestyle(
+            textStorage: textStorage,
+            range: NSRange(location: 0, length: textStorage.length),
+            bodyFontSize: 15,
+            selectedRange: selectedRange,
+            markedRange: nil
+        )
+        #expect(textStorage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? EditorTextColor != .clear)
+    }
+
+    @Test("タグの後ろが空白だけの行は、カードにする")
+    func lineWithTrailingSpaceIsCard() {
+        #expect(editorHTMLCards(text: "<img alt=\"a\">  \n夜", selectedRange: NSRange(location: 17, length: 0)).count == 1)
+    }
+
     @Test("open が重複した details の行は、1 回で閉じる")
     func duplicatedOpenIsRemovedAtOnce() {
         #expect(
             editorDetailsToggleEdit(
-                card: EditorHTMLCard(lineRange: NSRange(location: 0, length: 30), lineText: "<details open open></details>"),
+                card: EditorHTMLCard(lineRange: NSRange(location: 0, length: 29), lineText: "<details open open></details>"),
                 selectedRange: NSRange(location: 0, length: 0)
             )?.replacement == "<details></details>"
         )
