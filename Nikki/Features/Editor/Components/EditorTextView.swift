@@ -698,9 +698,8 @@ final class EditorNSTextView: NSTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        // テンプレート一覧を開いている間は window から外れ、チェックボックスの矩形を計算できない。
-        // その間に本文が差し替わると前の本文のチェックボックスが残るため、戻った時に並べ直す
-        // (付いた直後は表示位置が確定していないため次の runloop で行う)。
+        // テンプレート一覧を開いて window から外れている間に、本文や幅が変わることがある。戻った時の幅で
+        // チェックボックスを並べ直す (付いた直後は幅が確定していないため次の runloop で行う)。
         if window != nil {
             DispatchQueue.main.async { [weak self] in
                 self?.onLayoutSizeChange?()
@@ -713,6 +712,12 @@ final class EditorNSTextView: NSTextView {
     override func accessibilityChildren() -> [Any]? {
         (super.accessibilityChildren() ?? [])
             + subviews.filter { $0 is EditorCheckboxOverlayView && !$0.isHidden }
+    }
+
+    /// 選択範囲のコピー・切り取り・ドラッグで書き出す形式。記法を隠すための装飾 (透明な文字など) を
+    /// ほかのアプリへ渡さないよう、markdown のプレーンテキストだけにする。
+    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        [.string]
     }
 
     override func paste(_ sender: Any?) {

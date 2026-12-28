@@ -272,6 +272,19 @@ struct EditorTextViewTests {
         #expect(zip(coordinator.checkboxViews, coordinator.checkboxViews.dropFirst()).allSatisfy { $0.frame.maxY <= $1.frame.minY })
     }
 
+    @Test("選択範囲のコピーは、記法の付いたプレーンテキストだけを書き出す")
+    func selectionCopyWritesPlainTextOnly() {
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.isRichText = true
+        textView.string = "# 朝\n昼"
+        textView.setSelectedRange(NSRange(location: 0, length: 3))
+        let pasteboard = NSPasteboard.withUniqueName()
+        #expect(textView.writeSelection(to: pasteboard, types: textView.writablePasteboardTypes))
+        #expect(pasteboard.string(forType: .string) == "# 朝")
+        #expect(pasteboard.data(forType: .rtf) == nil)
+        pasteboard.releaseGlobally()
+    }
+
     @Test("表示中のチェックボックスだけが、項目名と完了の状態を持つ子要素になり、読み上げからも押せる")
     func visibleCheckboxesAreAccessibilityChildren() throws {
         let textView = EditorNSTextView(frame: NSRect(x: 0, y: 0, width: 375, height: 600))
