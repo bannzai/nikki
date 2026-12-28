@@ -86,8 +86,8 @@ extension EditorTextView: UIViewRepresentable {
         textView.smartQuotesType = .no
         textView.smartDashesType = .no
         textView.text = text
-        textView.onLayoutSizeChange = { [weak coordinator = context.coordinator] in
-            coordinator?.updateOverlays()
+        textView.onLayout = { [weak coordinator = context.coordinator] in
+            coordinator?.placeOverlays()
         }
         context.coordinator.textView = textView
         context.coordinator.paperColor = context.environment.paperColor
@@ -146,6 +146,10 @@ extension EditorTextView: UIViewRepresentable {
         var revealedLineRange = NSRange(location: 0, length: 0)
         /// チェックボックスのオーバーレイ。行数の増減に合わせて使い回す。
         var checkboxViews: [EditorCheckboxOverlayView] = []
+        /// チェックボックスを重ねる行。checkboxViews と先頭から対応する。
+        var boxes: [EditorChecklistBox] = []
+        /// カードを重ねる行。cardControllers と先頭から対応する。
+        var cards: [EditorHTMLCard] = []
         /// img・details のカードのオーバーレイ。行数の増減に合わせて使い回す。
         var cardControllers: [UIHostingController<EditorHTMLCardView>] = []
         /// カードの地に使う紙の色。
@@ -233,12 +237,12 @@ extension EditorTextView: UIViewRepresentable {
                 ).lineAttributes
         }
 
-        /// カードを、カーソルの無い img・details の行の位置へ並べ直す。
+        /// カードを、カーソルの無い img・details の行に合わせて作り直し、行の位置へ並べる。
         func updateCards() {
-            guard let textView, let textLayoutManager = textView.textLayoutManager else {
+            guard let textView else {
                 return
             }
-            let cards = editorHTMLCards(text: textView.text as NSString, selectedRange: textView.selectedRange)
+            cards = editorHTMLCards(text: textView.text as NSString, selectedRange: textView.selectedRange)
             for (index, card) in cards.enumerated() {
                 if index >= cardControllers.count {
                     let controller = UIHostingController(rootView: cardView(card: card))
@@ -249,19 +253,42 @@ extension EditorTextView: UIViewRepresentable {
                     textView.addSubview(controller.view)
                 }
                 cardControllers[index].rootView = cardView(card: card)
-                if let view = cardControllers[index].view {
-                    let lineFrame = editorLineFrame(textLayoutManager: textLayoutManager, location: card.lineRange.location)
-                    view.isHidden = lineFrame == nil
-                    view.frame = CGRect(
-                        x: textView.textContainerInset.left,
-                        y: textView.textContainerInset.top + (lineFrame?.minY ?? 0) + editorHTMLCardVerticalSpacing,
-                        width: textView.textContainer.size.width,
-                        height: editorHTMLCardHeight(lineText: card.lineText)
-                    )
+            }
+            placeOverlays()
+        }
+
+        /// チェックボックスとカードを、今の配置での行の位置に置く。画面外の行は高さが概算で、スクロールで確定すると
+        /// 前後の行の位置も動くため、配置のたびに呼び、画面の近くにある行のものだけを表示する。
+        func placeOverlays() {
+            guard let textView, let textLayoutManager = textView.textLayoutManager else {
+                return
+            }
+            let viewportRange = editorViewportRange(textLayoutManager: textLayoutManager)
+            for (index, view) in checkboxViews.enumerated() {
+                if index < boxes.count, NSLocationInRange(boxes[index].syntaxRange.location, viewportRange),
+                    let rect = textRange(range: boxes[index].syntaxRange).map({ textView.firstRect(for: $0) }),
+                    !rect.isNull, !rect.isInfinite, rect.width > 0
+                {
+                    view.isHidden = false
+                    view.frame = rect
+                } else {
+                    view.isHidden = true
                 }
             }
-            for extraController in cardControllers.dropFirst(cards.count) {
-                extraController.view.isHidden = true
+            for (index, controller) in cardControllers.enumerated() {
+                if index < cards.count, NSLocationInRange(cards[index].lineRange.location, viewportRange),
+                    let lineFrame = editorLineFrame(textLayoutManager: textLayoutManager, location: cards[index].lineRange.location)
+                {
+                    controller.view.isHidden = false
+                    controller.view.frame = CGRect(
+                        x: textView.textContainerInset.left,
+                        y: textView.textContainerInset.top + lineFrame.minY + editorHTMLCardVerticalSpacing,
+                        width: textView.textContainer.size.width,
+                        height: editorHTMLCardHeight(lineText: cards[index].lineText)
+                    )
+                } else {
+                    controller.view.isHidden = true
+                }
             }
         }
 
@@ -274,42 +301,25 @@ extension EditorTextView: UIViewRepresentable {
             textView.selectedRange = NSRange(location: NSMaxRange(card.lineRange), length: 0)
         }
 
-        /// チェックボックスのオーバーレイを、カーソルの無いチェックリスト行の記法の位置へ並べ直す。
+        /// チェックボックスを、カーソルの無いチェックリスト行に合わせて作り直す。位置は placeOverlays で決める。
         func updateCheckboxes() {
             guard let textView else {
                 return
             }
-            textView.layoutIfNeeded()
-            let boxes = editorChecklistBoxes(text: textView.text as NSString, selectedRange: textView.selectedRange)
+            boxes = editorChecklistBoxes(text: textView.text as NSString, selectedRange: textView.selectedRange)
             for (index, box) in boxes.enumerated() {
-                let view: EditorCheckboxOverlayView
-                if index < checkboxViews.count {
-                    view = checkboxViews[index]
-                } else {
-                    view = EditorCheckboxOverlayView()
-                    checkboxViews.append(view)
-                    textView.addSubview(view)
+                if index >= checkboxViews.count {
+                    checkboxViews.append(EditorCheckboxOverlayView())
+                    textView.addSubview(checkboxViews[index])
                 }
-                if let start = textView.position(from: textView.beginningOfDocument, offset: box.syntaxRange.location),
-                    let end = textView.position(from: textView.beginningOfDocument, offset: NSMaxRange(box.syntaxRange)),
-                    let rect = textView.textRange(from: start, to: end).map({ textView.firstRect(for: $0) }),
-                    !rect.isNull, !rect.isInfinite, rect.width > 0
-                {
-                    view.isHidden = false
-                    view.frame = rect
-                    view.done = box.done
-                    view.itemText = box.itemText
-                    view.onToggle = { [weak self] in
-                        self?.toggleChecklistItem(syntaxRange: box.syntaxRange)
-                    }
-                    view.setNeedsDisplay()
-                } else {
-                    view.isHidden = true
+                checkboxViews[index].done = box.done
+                checkboxViews[index].itemText = box.itemText
+                checkboxViews[index].onToggle = { [weak self] in
+                    self?.toggleChecklistItem(syntaxRange: box.syntaxRange)
                 }
+                checkboxViews[index].setNeedsDisplay()
             }
-            for extraView in checkboxViews.dropFirst(boxes.count) {
-                extraView.isHidden = true
-            }
+            textView.layoutIfNeeded()
         }
 
         /// チェックリスト行の「[ ]」⇔「[x]」を裏返す。文字数が変わらない置換のため、キャレットは動かさない。
@@ -427,17 +437,14 @@ extension EditorTextView: UIViewRepresentable {
     }
 }
 
-/// レイアウトの変化 (画面回転・キーボードによる縮み等) をコーディネータへ伝えるテキストビュー。
-/// スクロールでは通知しない (チェックボックスは本文と同じ座標系に置かれ、スクロールに追随するため)。
+/// 配置の変化とショートカットをコーディネータへ伝えるテキストビュー。
 final class EditorUITextView: UITextView {
-    /// 自身の大きさが変わった直後に呼ばれる。チェックボックスの並べ直しに使う。
-    var onLayoutSizeChange: (() -> Void)?
+    /// 配置のたびに呼ばれる (大きさの変化・スクロール・行の高さの確定)。重ねた表示を行の位置に置き直すのに使う。
+    var onLayout: (() -> Void)?
     /// 画面を開いた時と、テンプレート一覧から戻った時に、window に付いた後で呼ばれる。
     var onWindowAttach: (() -> Void)?
     /// ハードウェアキーボードの ⌘Return・⌘L が押された時に呼ばれる。
     var onChecklistToggle: (() -> Void)?
-    /// 前回レイアウト時の大きさ。スクロール (bounds の origin だけの変化) と区別する。
-    private var layoutedSize: CGSize = .zero
 
     /// 標準のショートカットに、選択している行のチェックボックスの切り替えを足して返す。
     override var keyCommands: [UIKeyCommand]? {
@@ -471,10 +478,7 @@ final class EditorUITextView: UITextView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if bounds.size != layoutedSize {
-            layoutedSize = bounds.size
-            onLayoutSizeChange?()
-        }
+        onLayout?()
     }
 }
 

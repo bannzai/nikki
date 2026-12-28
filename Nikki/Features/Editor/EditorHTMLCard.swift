@@ -63,12 +63,22 @@ func editorDetailsToggleEdit(card: EditorHTMLCard, selectedRange: NSRange) -> Ed
 }
 
 /// location の文字を含む行が、本文の配置の中で占める矩形。location が本文の外の時は nil を返す。
-/// 画面外の行は概算の高さで置かれるため、全体の配置を確定させてから求める。
+/// 画面外の行の矩形は、配置を確定させていなければ概算になる。
 func editorLineFrame(textLayoutManager: NSTextLayoutManager, location: Int) -> CGRect? {
-    textLayoutManager.ensureLayout(for: textLayoutManager.documentRange)
-    return textLayoutManager.location(textLayoutManager.documentRange.location, offsetBy: location)
+    textLayoutManager.location(textLayoutManager.documentRange.location, offsetBy: location)
         .flatMap { textLayoutManager.textLayoutFragment(for: $0) }?
         .layoutFragmentFrame
+}
+
+/// 画面の近くにあり、配置が確定している本文の範囲。まだ画面に配置していない時は、どの行も画面外と
+/// 決められないため、本文全体を返す。
+func editorViewportRange(textLayoutManager: NSTextLayoutManager) -> NSRange {
+    let documentRange = textLayoutManager.documentRange
+    let viewportRange = textLayoutManager.textViewportLayoutController.viewportRange ?? documentRange
+    return NSRange(
+        location: textLayoutManager.offset(from: documentRange.location, to: viewportRange.location),
+        length: textLayoutManager.offset(from: viewportRange.location, to: viewportRange.endLocation)
+    )
 }
 
 /// img・details の行に重ねるカードの表示。img はタップで、details はメニューから HTML の編集に移る。

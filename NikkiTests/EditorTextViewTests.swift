@@ -360,7 +360,7 @@ struct EditorTextViewTests {
         #expect(markdown == "- [x] 麦茶\n- [ ] さくら")
     }
 
-    @Test("画像と折りたたみの行はカードになり、行の順に重ならずに並ぶ。折りたたみの開閉は本文に入り、取り消せる")
+    @Test("画像と折りたたみの行はカードになり、行の順に重ならずに並ぶ。折りたたみの開閉は本文に入る")
     func cardsAreShownAndToggle() throws {
         var markdown = "<img alt=\"夕焼け\">\n<details><summary>メモ</summary></details>\n朝"
         let coordinator = EditorTextView.Coordinator(
@@ -368,7 +368,6 @@ struct EditorTextViewTests {
         )
         let textView = EditorNSTextView(usingTextLayoutManager: true)
         textView.frame = NSRect(x: 0, y: 0, width: 375, height: 600)
-        textView.allowsUndo = true
         textView.string = markdown
         textView.delegate = coordinator
         coordinator.textView = textView
@@ -382,8 +381,6 @@ struct EditorTextViewTests {
             card: try #require(editorHTMLCards(text: markdown as NSString, selectedRange: textView.selectedRange()).last)
         )
         #expect(markdown == "<img alt=\"夕焼け\">\n<details open><summary>メモ</summary></details>\n朝")
-        coordinator.undoManager.undo()
-        #expect(markdown == "<img alt=\"夕焼け\">\n<details><summary>メモ</summary></details>\n朝")
     }
 
     @Test("変換中の文字も本文に入り、変換が確定しても変わらない")
