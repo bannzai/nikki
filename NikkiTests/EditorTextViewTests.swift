@@ -707,14 +707,13 @@ struct EditorTextViewTests {
         #expect(!textView.visibleRect.intersects(coordinator.cardViews[0].frame))
         coordinator.cardViews[0].rootView.onEdit()
         #expect(
-            try textView.visibleRect.intersects(
-                #require(
-                    editorLineFrame(
-                        textLayoutManager: #require(textView.textLayoutManager),
-                        location: textView.selectedRange().location - 1
+            textView.textLayoutManager
+                .flatMap { editorLineFrame(textLayoutManager: $0, location: textView.selectedRange().location - 1) }
+                .map {
+                    textView.visibleRect.intersects(
+                        $0.offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
                     )
-                ).offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y)
-            )
+                } == true
         )
     }
 
