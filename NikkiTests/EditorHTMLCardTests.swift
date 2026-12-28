@@ -96,6 +96,7 @@ struct EditorHTMLCardTests {
         "タグの後ろに文を続けた行は、文が隠れないようカードにしない",
         arguments: [
             "<img alt=\"a > b\">きれいだった", "<img alt=\"a\"><img alt=\"b\">", "<details><summary>メモ</summary></details> 朝",
+            "<details><summary>メモ</summary></DETAILS> 朝", "<details><summary>メモ</summary></details > 朝", "<img alt=\"a>きれいだった",
         ]
     )
     func lineWithTextOutsideTagIsNotCard(lineText: String) {
@@ -111,6 +112,23 @@ struct EditorHTMLCardTests {
             markedRange: nil
         )
         #expect(textStorage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? EditorTextColor != .clear)
+    }
+
+    @Test(
+        "後ろに文の無い details の行と、閉じタグの無い details の行は、カードにする",
+        arguments: [
+            "<details><summary>メモ</summary></DETAILS>", "<details><summary>メモ</summary></details > ",
+            "<details><summary>メモ</summary>", "<details><summary>メモ</summary></details-panel> 朝",
+        ]
+    )
+    func detailsWithoutTextAfterClosingTagIsCard(lineText: String) {
+        let text = lineText + "\n夜"
+        #expect(
+            editorHTMLCards(
+                text: text as NSString,
+                selectedRange: NSRange(location: (text as NSString).length, length: 0)
+            ).map(\.lineText) == [lineText]
+        )
     }
 
     @Test("タグの後ろが空白だけの行は、カードにする")
