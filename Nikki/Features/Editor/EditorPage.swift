@@ -44,7 +44,12 @@ struct EditorPage: View {
         EditorScreenScaffold(
             caption: editorDateText(date: entry.date),
             trailingButtonText: String(localized: "Template"),
-            onTrailingButtonTap: { notebookListIsPresented = true }
+            onTrailingButtonTap: {
+                // 戻った時に entry から本文を読み直すため、書きかけを遷移の前に書き戻す。
+                // 遷移時の onDisappear に任せると、macOS で書きかけが失われた。
+                commitDraft()
+                notebookListIsPresented = true
+            }
         ) {
             ZStack(alignment: .topLeading) {
                 EditorTextView(text: $draftMarkdown, bodyFontSize: bodyFontSize)
@@ -73,7 +78,7 @@ struct EditorPage: View {
             NotebookListPage(entry: entry)
         }
         // テンプレート一覧から戻ったとき、テンプレートの適用で entry 側が書き換わった内容を編集中の本文へ反映する
-        // (一覧へ遷移した時点の書きかけは、遷移時の onDisappear が entry へ書き戻し済み)。
+        // (一覧へ遷移した時点の書きかけは、「テンプレート」を押した時に entry へ書き戻し済み)。
         .onChange(of: notebookListIsPresented) {
             if !notebookListIsPresented {
                 loadDraftMarkdown()
