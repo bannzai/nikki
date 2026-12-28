@@ -642,7 +642,7 @@ extension EditorTextView: NSViewRepresentable {
 
 /// 右クリックメニューへ「すべてコピー」を足し、レイアウトの変化をコーディネータへ伝えるテキストビュー。
 final class EditorNSTextView: NSTextView {
-    /// 自身の大きさが変わった直後に呼ばれる。チェックボックスの並べ直しに使う。
+    /// 自身の大きさが変わった直後と、window に付いた後に呼ばれる。チェックボックスの並べ直しに使う。
     var onLayoutSizeChange: (() -> Void)?
     /// 前回レイアウト時の大きさ。折り返し位置が変わる幅の変化だけを通知する。
     private var layoutedSize: CGSize = .zero
@@ -652,6 +652,18 @@ final class EditorNSTextView: NSTextView {
         if frame.size != layoutedSize {
             layoutedSize = frame.size
             onLayoutSizeChange?()
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // テンプレート一覧を開いている間は window から外れ、チェックボックスの矩形を計算できない。
+        // その間に本文が差し替わると前の本文のチェックボックスが残るため、戻った時に並べ直す
+        // (付いた直後は表示位置が確定していないため次の runloop で行う)。
+        if window != nil {
+            DispatchQueue.main.async { [weak self] in
+                self?.onLayoutSizeChange?()
+            }
         }
     }
 
