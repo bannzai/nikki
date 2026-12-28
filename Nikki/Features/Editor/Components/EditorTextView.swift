@@ -467,6 +467,8 @@ extension EditorTextView: UIViewRepresentable {
 
 /// 配置の変化とショートカットをコーディネータへ伝えるテキストビュー。
 final class EditorUITextView: UITextView {
+    /// コピー・切り取りの書き込み先。
+    var copyPasteboard: UIPasteboard = .general
     /// 配置のたびに呼ばれる (大きさの変化・スクロール・行の高さの確定)。重ねた表示を行の位置に置き直すのに使う。
     var onLayout: (() -> Void)?
     /// 自身の大きさが変わった後の runloop で呼ばれる。幅が変わると行の折り返しと高さが変わるため、作り直しに使う。
@@ -502,6 +504,29 @@ final class EditorUITextView: UITextView {
                 command.wantsPriorityOverSystemBehavior = true
                 return command
             }
+    }
+
+    /// 選択範囲の markdown。選択が無い時は空文字列。
+    private var selectedMarkdown: String {
+        (text as NSString).substring(with: selectedRange)
+    }
+
+    /// 選択範囲を markdown とリッチテキストの2表現でコピーする。標準のコピーは、記法を隠すための装飾 (透明な文字など) を
+    /// リッチテキストとして渡すため使わない。
+    override func copy(_ sender: Any?) {
+        if !selectedMarkdown.isEmpty {
+            editorCopyToPasteboard(markdown: selectedMarkdown, pasteboard: copyPasteboard)
+        }
+    }
+
+    /// 選択範囲をコピーと同じ2表現で書き込んで取り除く。取り除くのは取り消しに乗る標準の切り取りに任せ、
+    /// 標準が書き込んだ内容を後から置き換える。
+    override func cut(_ sender: Any?) {
+        let cutMarkdown = selectedMarkdown
+        super.cut(sender)
+        if !cutMarkdown.isEmpty {
+            editorCopyToPasteboard(markdown: cutMarkdown, pasteboard: copyPasteboard)
+        }
     }
 
     /// ⌘Return・⌘L のショートカット。
@@ -1038,14 +1063,13 @@ final class EditorNSTextView: NSTextView {
             + subviews.filter { ($0 is EditorCheckboxOverlayView || $0 is NSHostingView<EditorHTMLCardView>) && !$0.isHidden }
     }
 
-    /// 選択範囲のコピー・切り取り・ドラッグで書き出す形式。記法を隠すための装飾 (透明な文字など) を
-    /// ほかのアプリへ渡さないよう、markdown のプレーンテキストだけにする。
+    /// 選択範囲のコピー・切り取り・ドラッグで書き出す形式。
     override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
-        [.string]
+        [.rtf, .string]
     }
 
-    /// 選択範囲の markdown を pboard へ書き込む。標準の実装は、書き出す形式を上のプレーンテキストだけにすると
-    /// 何も書き込まない (macOS 26.6 で実測) ため、ここで書き込む。
+    /// 選択範囲を markdown とリッチテキストの2表現で pboard へ書き込む。標準の実装は、記法を隠すための装飾
+    /// (透明な文字など) をリッチテキストとして渡すため使わない。
     override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
         let selectedMarkdown =
             selectedRanges
@@ -1054,8 +1078,20 @@ final class EditorNSTextView: NSTextView {
         if selectedMarkdown.isEmpty {
             return false
         }
-        pboard.declareTypes([.string], owner: nil)
-        return pboard.setString(selectedMarkdown, forType: .string)
+        editorCopyToPasteboard(markdown: selectedMarkdown, pasteboard: pboard)
+        return true
+    }
+
+    /// ドラッグで落とされた時などに読み取る形式。標準はリッチテキストを選ぶが、記法を落とした表示用の文字列のため、
+    /// 本文の中で選択範囲を動かしただけで記法が消える。プレーンテキスト (markdown) があれば必ずそちらを選ぶ。
+    override func preferredPasteboardType(
+        from availableTypes: [NSPasteboard.PasteboardType],
+        restrictedToTypesFrom allowedTypes: [NSPasteboard.PasteboardType]?
+    ) -> NSPasteboard.PasteboardType? {
+        if availableTypes.contains(.string), allowedTypes?.contains(.string) != false {
+            return .string
+        }
+        return super.preferredPasteboardType(from: availableTypes, restrictedToTypesFrom: allowedTypes)
     }
 
     override func paste(_ sender: Any?) {

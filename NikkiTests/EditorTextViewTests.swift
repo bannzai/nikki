@@ -542,6 +542,26 @@ struct EditorTextViewTests {
         UIPasteboard.remove(withName: pasteboard.name)
     }
 
+    @Test("選択範囲のコピーと切り取りは、記法の付いたテキストとリッチテキストの両方を書き込む。選択が無い時は書き込まない")
+    func selectionCopyWritesTextAndRichText() {
+        let editing = Editing(markdown: "# 朝\n- [ ] 麦茶\n夜", caretLocation: 0)
+        let pasteboard = UIPasteboard.withUniqueName()
+        editing.textView.copyPasteboard = pasteboard
+        editing.textView.copy(nil)
+        #expect(pasteboard.items.isEmpty)
+        editing.textView.selectedRange = NSRange(location: 0, length: 3)
+        editing.textView.copy(nil)
+        #expect(pasteboard.string == "# 朝")
+        #expect(pasteboard.contains(pasteboardTypes: ["public.rtf"]))
+        #expect(editing.source.markdown == "# 朝\n- [ ] 麦茶\n夜")
+        editing.textView.selectedRange = NSRange(location: 4, length: 9)
+        editing.textView.cut(nil)
+        #expect(pasteboard.string == "- [ ] 麦茶\n")
+        #expect(pasteboard.contains(pasteboardTypes: ["public.rtf"]))
+        #expect(editing.source.markdown == "# 朝\n夜")
+        UIPasteboard.remove(withName: pasteboard.name)
+    }
+
     @Test("長い本文でも、1文字の入力から配置が終わるまでの平均が待たせない")
     func typingInLongEntryStaysResponsive() {
         let editing = Editing(
@@ -947,8 +967,8 @@ struct EditorTextViewTests {
         #expect(textView.selectedRange() == NSRange(location: isEditable ? 3 : 0, length: 0))
     }
 
-    @Test("選択範囲のコピーは、記法の付いたプレーンテキストだけを書き出す")
-    func selectionCopyWritesPlainTextOnly() {
+    @Test("選択範囲のコピーは、記法の付いたテキストと、記法を出さないリッチテキストの両方を書き出す")
+    func selectionCopyWritesTextAndRichText() throws {
         let textView = EditorNSTextView(usingTextLayoutManager: true)
         textView.isRichText = true
         textView.string = "# 朝\n昼"
@@ -956,12 +976,29 @@ struct EditorTextViewTests {
         let pasteboard = NSPasteboard.withUniqueName()
         #expect(textView.writeSelection(to: pasteboard, types: textView.writablePasteboardTypes))
         #expect(pasteboard.string(forType: .string) == "# 朝")
-        #expect(pasteboard.data(forType: .rtf) == nil)
+        let richText = try NSAttributedString(
+            data: #require(pasteboard.data(forType: .rtf)),
+            options: [.documentType: NSAttributedString.DocumentType.rtf],
+            documentAttributes: nil
+        )
+        #expect(richText.string == "朝")
+        #expect(richText.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor != .clear)
 
         // 選択が無い時は、ペーストボードに今ある内容を消さない。
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         #expect(!textView.writeSelection(to: pasteboard, types: textView.writablePasteboardTypes))
         #expect(pasteboard.string(forType: .string) == "# 朝")
+        pasteboard.releaseGlobally()
+    }
+
+    @Test("両方の形式を持つ内容を落としても、記法の付いたテキストが入る")
+    func droppedContentKeepsMarkdown() {
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.isRichText = true
+        let pasteboard = NSPasteboard.withUniqueName()
+        editorCopyToPasteboard(markdown: "- [ ] 麦茶", pasteboard: pasteboard)
+        #expect(textView.readSelection(from: pasteboard))
+        #expect(textView.string == "- [ ] 麦茶")
         pasteboard.releaseGlobally()
     }
 

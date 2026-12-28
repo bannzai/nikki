@@ -19,12 +19,15 @@ private typealias EditorCopyFont = NSFont
 typealias EditorCopyPasteboard = NSPasteboard
 #endif
 
-/// 編集中の本文全体を、markdown のプレーンテキストとリッチテキストの2表現でペーストボードへ書き込む。
-/// どちらにも、日記へ保存する時と同じく、書き終えていない空のブロックは含めない。
+/// 編集中の本文全体をペーストボードへ書き込む。日記へ保存する時と同じく、書き終えていない空のブロックは含めない。
+func editorCopyDraftToPasteboard(draftMarkdown: String, pasteboard: EditorCopyPasteboard) {
+    editorCopyToPasteboard(markdown: editorBodyMarkdown(draftMarkdown: draftMarkdown), pasteboard: pasteboard)
+}
+
+/// markdown を、そのままのプレーンテキストとリッチテキストの2表現でペーストボードへ書き込む。
 /// markdown を扱えるペースト先には「## 」「- [ ] 」の記法付きテキストとして、リッチテキストを
 /// 扱えるペースト先には見出しサイズ・チェックボックスが反映された形で貼れるようにする(issue #100)。
-func editorCopyDraftToPasteboard(draftMarkdown: String, pasteboard: EditorCopyPasteboard) {
-    let markdown = editorBodyMarkdown(draftMarkdown: draftMarkdown)
+func editorCopyToPasteboard(markdown: String, pasteboard: EditorCopyPasteboard) {
     let attributed = editorCopyAttributedString(blocks: Block.blocks(fromMarkdown: markdown))
     let rtfData = try? attributed.data(
         from: NSRange(location: 0, length: attributed.length),
