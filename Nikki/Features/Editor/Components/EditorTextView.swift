@@ -258,14 +258,18 @@ extension EditorTextView: UIViewRepresentable {
         }
 
         /// チェックボックスとカードを、今の配置での行の位置に置く。画面外の行は高さが概算で、スクロールで確定すると
-        /// 前後の行の位置も動くため、配置のたびに呼び、画面の近くにある行のものだけを表示する。
+        /// 前後の行の位置も動くため、配置のたびに呼び、配置が確定した行のものだけを表示する。
         func placeOverlays() {
             guard let textView, let textLayoutManager = textView.textLayoutManager else {
                 return
             }
-            let viewportRange = editorViewportRange(textLayoutManager: textLayoutManager)
+            // キーボードを閉じた時など、見える範囲が広がった直後は、広がった分の行がまだ配置されていない。
+            textLayoutManager.ensureLayout(
+                for: textView.bounds.offsetBy(dx: -textView.textContainerInset.left, dy: -textView.textContainerInset.top)
+            )
             for (index, view) in checkboxViews.enumerated() {
-                if index < boxes.count, NSLocationInRange(boxes[index].syntaxRange.location, viewportRange),
+                if index < boxes.count,
+                    editorLineFrame(textLayoutManager: textLayoutManager, location: boxes[index].syntaxRange.location) != nil,
                     let rect = textRange(range: boxes[index].syntaxRange).map({ textView.firstRect(for: $0) }),
                     !rect.isNull, !rect.isInfinite, rect.width > 0
                 {
@@ -276,7 +280,7 @@ extension EditorTextView: UIViewRepresentable {
                 }
             }
             for (index, controller) in cardControllers.enumerated() {
-                if index < cards.count, NSLocationInRange(cards[index].lineRange.location, viewportRange),
+                if index < cards.count,
                     let lineFrame = editorLineFrame(textLayoutManager: textLayoutManager, location: cards[index].lineRange.location)
                 {
                     controller.view.isHidden = false
