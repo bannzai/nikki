@@ -18,6 +18,7 @@ struct EditorTextView {
 }
 
 /// テキストビューの端から本文までの余白。書きはじめの案内を本文の1行目に重ねる EditorPage からも使う。
+/// 値は、ブロックごとの入力欄だった時の本文の余白と同じにし、作り替えで本文の位置が動かないようにしている。
 let editorTextInset = CGSize(width: 28, height: 10)
 
 /// チェックボックスの見た目の寸法。EditorCheckboxToggleStyle (SwiftUI 側) の見本(1j)の寸法と対応させる。
@@ -25,7 +26,7 @@ private let editorCheckboxBoxSize: CGFloat = 19
 
 /// チェックボックスを描く。見た目は EditorCheckboxToggleStyle (完了は墨地+白チェック、
 /// 未完了は角丸枠) と対応させる。bounds は記法「- [ ] 」の矩形で、ボックスは左寄せ・上下中央に置く。
-/// 座標系は上下逆でも左右と大きさが変わらないため、flipped の有無に依存しない。
+/// 座標系は y 下向き (iOS の draw と flipped な NSView) を前提にする。
 private func editorDrawCheckbox(context: CGContext?, bounds: CGRect, done: Bool) {
     guard let context else {
         return
@@ -41,7 +42,6 @@ private func editorDrawCheckbox(context: CGContext?, bounds: CGRect, done: Bool)
         context.setFillColor(EditorTextColor(Color.ink).cgColor)
         context.fillPath()
         // チェックマーク (SF Symbols を使わず線で描き、iOS / macOS で同じ形にする)。
-        // 座標は y 下向き (iOS の draw と flipped な NSView) 前提で、折れ点が下に来る形。
         context.setStrokeColor(EditorTextColor(Color.inkPrimaryButtonText).cgColor)
         context.setLineWidth(2)
         context.setLineCap(.round)
@@ -82,6 +82,9 @@ extension EditorTextView: UIViewRepresentable {
         )
         textView.textContainer.lineFragmentPadding = 0
         textView.keyboardDismissMode = .interactive
+        // 記法や HTML の引用符・ハイフンが自動置換 (スマート引用符・スマートダッシュ) で壊れないようにする。
+        textView.smartQuotesType = .no
+        textView.smartDashesType = .no
         textView.text = text
         textView.onLayoutSizeChange = { [weak coordinator = context.coordinator] in
             coordinator?.updateCheckboxes()
@@ -111,6 +114,8 @@ extension EditorTextView: UIViewRepresentable {
         // IME 変換中 (markedTextRange != nil) は外部からの text 差し替えをしない (issue #86 と同じ理由)。
         if textView.markedTextRange == nil, textView.text != text {
             textView.text = text
+            // 差し替える前の位置で記録された取り消しを、新しい本文へ当てさせない。
+            textView.undoManager?.removeAllActions()
             context.coordinator.restyleAll()
         }
         if context.coordinator.styledBodyFontSize != bodyFontSize {
@@ -225,26 +230,22 @@ extension EditorTextView: UIViewRepresentable {
                     checkboxViews.append(view)
                     textView.addSubview(view)
                 }
-                guard let start = textView.position(from: textView.beginningOfDocument, offset: box.syntaxRange.location),
+                if let start = textView.position(from: textView.beginningOfDocument, offset: box.syntaxRange.location),
                     let end = textView.position(from: textView.beginningOfDocument, offset: NSMaxRange(box.syntaxRange)),
-                    let textRange = textView.textRange(from: start, to: end)
-                else {
+                    let rect = textView.textRange(from: start, to: end).map({ textView.firstRect(for: $0) }),
+                    !rect.isNull, !rect.isInfinite, rect.width > 0
+                {
+                    view.isHidden = false
+                    view.frame = rect
+                    view.done = box.done
+                    view.itemText = box.itemText
+                    view.onToggle = { [weak self] in
+                        self?.toggleChecklistItem(syntaxRange: box.syntaxRange)
+                    }
+                    view.setNeedsDisplay()
+                } else {
                     view.isHidden = true
-                    continue
                 }
-                let rect = textView.firstRect(for: textRange)
-                if rect.isNull || rect.isInfinite || rect.width <= 0 {
-                    view.isHidden = true
-                    continue
-                }
-                view.isHidden = false
-                view.frame = rect
-                view.done = box.done
-                view.itemText = box.itemText
-                view.onToggle = { [weak self] in
-                    self?.toggleChecklistItem(syntaxRange: box.syntaxRange)
-                }
-                view.setNeedsDisplay()
             }
             for extraView in checkboxViews.dropFirst(boxes.count) {
                 extraView.isHidden = true
@@ -253,7 +254,8 @@ extension EditorTextView: UIViewRepresentable {
 
         /// チェックリスト行の「[ ]」⇔「[x]」を裏返す。文字数が変わらない置換のため、キャレットは動かさない。
         func toggleChecklistItem(syntaxRange: NSRange) {
-            guard let textView else {
+            // 自動ロック中は、タップを受けない間も読み上げの操作 (accessibilityActivate) が届きうるため止める。
+            guard let textView, textView.isEditable else {
                 return
             }
             let nsText = textView.text as NSString
@@ -285,7 +287,10 @@ extension EditorTextView: UIViewRepresentable {
                     let end = textView.position(from: textView.beginningOfDocument, offset: NSMaxRange(range)),
                     let textRange = textView.textRange(from: start, to: end)
                 {
-                    textView.replace(textRange, withText: Block.normalizingNewlines(text: replacement))
+                    let normalized = Block.normalizingNewlines(text: replacement)
+                    textView.replace(textRange, withText: normalized)
+                    parent.text = textView.text
+                    restyle(range: NSRange(location: range.location, length: (normalized as NSString).length))
                 }
                 return false
             }
@@ -449,6 +454,8 @@ extension EditorTextView: NSViewRepresentable {
         // IME 変換中 (未確定テキストあり) は外部からの text 差し替えをしない (issue #86 と同じ理由)。
         if !textView.hasMarkedText(), textView.string != text {
             textView.string = text
+            // 差し替える前の位置で記録された取り消しを、新しい本文へ当てさせない。
+            context.coordinator.undoManager.removeAllActions()
             context.coordinator.restyleAll()
         }
         if context.coordinator.styledBodyFontSize != bodyFontSize {
@@ -466,6 +473,9 @@ extension EditorTextView: NSViewRepresentable {
         var parent: EditorTextView
         /// 編集しているテキストビュー。
         weak var textView: NSTextView?
+        /// 本文の編集だけを記録する取り消しの履歴。標準では window の履歴を使うが、テンプレート一覧を開いて
+        /// window から外れている間も、本文の差し替えに合わせて消せるように持つ。
+        let undoManager = UndoManager()
         /// 現在の装飾が使っている文字の大きさ。設定「文字の大きさ」の変更を検知して引き直すための目印。
         var styledBodyFontSize: CGFloat = 0
         /// 直前の編集で文字が入った範囲。textDidChange で装飾を引き直す行の特定に使う。
@@ -601,6 +611,11 @@ extension EditorTextView: NSViewRepresentable {
 
         // MARK: NSTextViewDelegate
 
+        /// テキストビューの編集を記録する履歴として、Coordinator が持つ undoManager を返す。
+        func undoManager(for view: NSTextView) -> UndoManager? {
+            undoManager
+        }
+
         func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
             // Windows 由来のクリップボード等の CRLF・CR は、markdown のソースを LF で保つため貼り付け時に揃える。
             if let replacementString, replacementString.contains("\r") {
@@ -644,7 +659,7 @@ extension EditorTextView: NSViewRepresentable {
 final class EditorNSTextView: NSTextView {
     /// 自身の大きさが変わった直後と、window に付いた後に呼ばれる。チェックボックスの並べ直しに使う。
     var onLayoutSizeChange: (() -> Void)?
-    /// 前回レイアウト時の大きさ。折り返し位置が変わる幅の変化だけを通知する。
+    /// 前回レイアウト時の大きさ。大きさが変わった時だけ通知するための目印。
     private var layoutedSize: CGSize = .zero
 
     override func layout() {

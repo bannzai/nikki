@@ -106,6 +106,17 @@ struct EditorTextViewTests {
         #expect(editing.source.markdown == "- [")
     }
 
+    @Test("自動ロックで編集を止めている間は、読み上げの操作でもチェックが切り替わらない")
+    func toggleWhileLockedDoesNothing() {
+        let editing = Editing(markdown: "- [ ] 麦茶\n朝", caretLocation: 10)
+        editing.textView.isEditable = false
+        #expect(editing.coordinator.checkboxViews.first?.accessibilityActivate() == true)
+        #expect(editing.source.markdown == "- [ ] 麦茶\n朝")
+        editing.textView.isEditable = true
+        #expect(editing.coordinator.checkboxViews.first?.accessibilityActivate() == true)
+        #expect(editing.source.markdown == "- [x] 麦茶\n朝")
+    }
+
     @Test("CRLF と CR の入った文字を入れると、LF にそろう")
     func carriageReturnsAreNormalized() {
         let editing = Editing(markdown: "", caretLocation: 0)
@@ -117,6 +128,7 @@ struct EditorTextViewTests {
             )
         )
         #expect(editing.textView.text == "朝\n昼\n夜")
+        #expect(editing.source.markdown == "朝\n昼\n夜")
     }
 
     @Test("見出しの途中で改行すると、後半の行は見出しの書体でなくなる")
@@ -154,6 +166,7 @@ struct EditorTextViewTests {
     func extraCheckboxesAreHidden() {
         let editing = Editing(markdown: "- [ ] 麦茶\n- [ ] 蚊取り線香\n朝", caretLocation: 21)
         #expect(editing.coordinator.checkboxViews.count == 2)
+        #expect(editing.coordinator.checkboxViews.allSatisfy { !$0.isHidden })
         editing.textView.text = "朝"
         editing.coordinator.restyleAll()
         #expect(editing.coordinator.checkboxViews.allSatisfy { $0.isHidden })
@@ -202,9 +215,41 @@ struct EditorTextViewTests {
 #elseif canImport(AppKit)
 import AppKit
 
-/// macOS のテキストビューが、重ねたチェックボックスを読み上げの要素として公開することを検証する。
+/// macOS のテキストビューの編集が本文に反映されることと、チェックボックスを読み上げの要素として公開することを検証する。
 @MainActor
 struct EditorTextViewTests {
+    @Test("チェックボックスの切り替えと CRLF の貼り付けが本文に入り、取り消しで戻る。ロック中は切り替わらない")
+    func editsReachSourceAndUndo() {
+        var markdown = "- [ ] 麦茶\n"
+        let coordinator = EditorTextView.Coordinator(
+            parent: EditorTextView(text: Binding(get: { markdown }, set: { markdown = $0 }), bodyFontSize: 15)
+        )
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.allowsUndo = true
+        textView.string = markdown
+        textView.delegate = coordinator
+        coordinator.textView = textView
+
+        coordinator.undoManager.groupsByEvent = false
+        coordinator.undoManager.beginUndoGrouping()
+        coordinator.toggleChecklistItem(syntaxRange: NSRange(location: 0, length: 6))
+        coordinator.undoManager.endUndoGrouping()
+        #expect(markdown == "- [x] 麦茶\n")
+        coordinator.undoManager.undo()
+        #expect(markdown == "- [ ] 麦茶\n")
+
+        coordinator.undoManager.beginUndoGrouping()
+        #expect(
+            !coordinator.textView(textView, shouldChangeTextIn: NSRange(location: 9, length: 0), replacementString: "朝\r\n昼\r夜")
+        )
+        coordinator.undoManager.endUndoGrouping()
+        #expect(markdown == "- [ ] 麦茶\n朝\n昼\n夜")
+
+        textView.isEditable = false
+        coordinator.toggleChecklistItem(syntaxRange: NSRange(location: 0, length: 6))
+        #expect(markdown == "- [ ] 麦茶\n朝\n昼\n夜")
+    }
+
     @Test("表示中のチェックボックスだけが、項目名と完了の状態を持つ子要素になり、読み上げからも押せる")
     func visibleCheckboxesAreAccessibilityChildren() throws {
         let textView = EditorNSTextView(frame: NSRect(x: 0, y: 0, width: 375, height: 600))
@@ -217,10 +262,14 @@ struct EditorTextViewTests {
         let hiddenCheckbox = EditorCheckboxOverlayView()
         hiddenCheckbox.isHidden = true
         textView.addSubview(hiddenCheckbox)
+        let otherView = NSView()
+        textView.addSubview(otherView)
 
-        let children = (textView.accessibilityChildren() ?? []).compactMap { $0 as? EditorCheckboxOverlayView }
-        #expect(children == [checkbox])
-        let child = try #require(children.first)
+        let children = (textView.accessibilityChildren() ?? []).compactMap { $0 as? NSView }
+        #expect(children.contains(checkbox))
+        #expect(!children.contains(hiddenCheckbox))
+        #expect(!children.contains(otherView))
+        let child = try #require(children.first { $0 == checkbox })
         #expect(child.accessibilityRole() == .checkBox)
         #expect(child.accessibilityLabel() == "麦茶")
         #expect(child.accessibilityValue() as? Int == 1)
