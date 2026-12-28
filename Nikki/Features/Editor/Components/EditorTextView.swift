@@ -91,11 +91,8 @@ extension EditorTextView: UIViewRepresentable {
         }
         context.coordinator.textView = textView
         context.coordinator.restyleAll()
-        // 開いたらすぐ書けるよう、表示後に本文末尾へキャレットを置いてフォーカスする
-        // (日記の続きを書く位置。表示前の becomeFirstResponder はキーボードが上がらないため次の runloop で行う)。
-        DispatchQueue.main.async {
-            textView.selectedRange = NSRange(location: (textView.text as NSString).length, length: 0)
-            textView.becomeFirstResponder()
+        textView.onWindowAttach = { [weak coordinator = context.coordinator] in
+            coordinator?.startEditingAtEnd()
         }
         return textView
     }
@@ -156,6 +153,16 @@ extension EditorTextView: UIViewRepresentable {
                 location: textView.offset(from: textView.beginningOfDocument, to: markedTextRange.start),
                 length: textView.offset(from: markedTextRange.start, to: markedTextRange.end)
             )
+        }
+
+        /// 日記の続きをすぐ書けるよう、本文の末尾へキャレットを置いてフォーカスする。
+        /// 自動ロック中は、ロック画面の裏へキー入力が届かないように何もしない。
+        func startEditingAtEnd() {
+            guard let textView, textView.isEditable else {
+                return
+            }
+            textView.selectedRange = NSRange(location: (textView.text as NSString).length, length: 0)
+            textView.becomeFirstResponder()
         }
 
         /// 本文全体の装飾を引き直す。開いた直後・本文の差し替え・文字の大きさの変更で使う。
@@ -333,8 +340,20 @@ extension EditorTextView: UIViewRepresentable {
 final class EditorUITextView: UITextView {
     /// 自身の大きさが変わった直後に呼ばれる。チェックボックスの並べ直しに使う。
     var onLayoutSizeChange: (() -> Void)?
+    /// 画面を開いた時と、テンプレート一覧から戻った時に、window に付いた後で呼ばれる。
+    var onWindowAttach: (() -> Void)?
     /// 前回レイアウト時の大きさ。スクロール (bounds の origin だけの変化) と区別する。
     private var layoutedSize: CGSize = .zero
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        // 付いた直後に first responder にしてもキーボードが上がらないため、次の runloop で知らせる。
+        if window != nil {
+            DispatchQueue.main.async { [weak self] in
+                self?.onWindowAttach?()
+            }
+        }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -426,13 +445,9 @@ extension EditorTextView: NSViewRepresentable {
         scrollView.documentView = textView
         scrollView.hasVerticalScroller = true
         scrollView.drawsBackground = false
-        // 開いたらすぐ書けるよう、表示後に本文末尾へキャレットを置いてフォーカスする
-        // (日記の続きを書く位置。window が付く前は first responder にできないため次の runloop で行う)。
-        DispatchQueue.main.async {
-            textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
-            textView.window?.makeFirstResponder(textView)
-            // 本文の幅は window が付いてから決まるため、ここで並べ直す。
-            context.coordinator.updateCheckboxes()
+        textView.onWindowAttach = { [weak coordinator = context.coordinator] in
+            coordinator?.startEditingAtEnd()
+            coordinator?.updateCheckboxes()
         }
         return scrollView
     }
@@ -496,6 +511,16 @@ extension EditorTextView: NSViewRepresentable {
                 return nil
             }
             return textView.markedRange()
+        }
+
+        /// 日記の続きをすぐ書けるよう、本文の末尾へキャレットを置いてフォーカスする。
+        /// 自動ロック中は、ロック画面の裏へキー入力が届かないように何もしない。
+        func startEditingAtEnd() {
+            guard let textView, textView.isEditable else {
+                return
+            }
+            textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
+            textView.window?.makeFirstResponder(textView)
         }
 
         /// 本文全体の装飾を引き直す。開いた直後・本文の差し替え・文字の大きさの変更で使う。
@@ -673,8 +698,11 @@ extension EditorTextView: NSViewRepresentable {
 
 /// 右クリックメニューへ「すべてコピー」を足し、レイアウトの変化をコーディネータへ伝えるテキストビュー。
 final class EditorNSTextView: NSTextView {
-    /// 自身の大きさが変わった直後と、window に付いた後に呼ばれる。チェックボックスの並べ直しに使う。
+    /// 自身の大きさが変わった直後に呼ばれる。チェックボックスの並べ直しに使う。
     var onLayoutSizeChange: (() -> Void)?
+    /// 画面を開いた時と、テンプレート一覧から戻った時に、window に付いた後で呼ばれる。
+    /// 一覧を開いている間に本文や幅が変わることがあるため、チェックボックスの並べ直しにも使う。
+    var onWindowAttach: (() -> Void)?
     /// 前回レイアウト時の大きさ。大きさが変わった時だけ通知するための目印。
     private var layoutedSize: CGSize = .zero
 
@@ -705,11 +733,10 @@ final class EditorNSTextView: NSTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        // テンプレート一覧を開いて window から外れている間に、本文や幅が変わることがある。戻った時の幅で
-        // チェックボックスを並べ直す (付いた直後は幅が確定していないため次の runloop で行う)。
+        // 付いた直後は幅が確定しておらず first responder にもできないため、次の runloop で知らせる。
         if window != nil {
             DispatchQueue.main.async { [weak self] in
-                self?.onLayoutSizeChange?()
+                self?.onWindowAttach?()
             }
         }
     }
