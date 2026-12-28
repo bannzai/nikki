@@ -320,7 +320,7 @@ extension EditorTextView: UIViewRepresentable {
             UIMenu(
                 children: suggestedActions + [
                     UIAction(title: String(localized: "Copy All"), image: UIImage(systemName: InkIcons.copyAll)) { _ in
-                        editorCopyDraftToPasteboard(draftMarkdown: textView.text)
+                        editorCopyDraftToPasteboard(draftMarkdown: textView.text, pasteboard: .general)
                     }
                 ]
             )
@@ -760,7 +760,7 @@ final class EditorNSTextView: NSTextView {
 
     /// 右クリックメニューの「すべてコピー」。本文全体を markdown とリッチテキストの2表現でコピーする。
     @objc private func copyAllFromMenu(_ sender: NSMenuItem) {
-        editorCopyDraftToPasteboard(draftMarkdown: string)
+        editorCopyDraftToPasteboard(draftMarkdown: string, pasteboard: .general)
     }
 }
 

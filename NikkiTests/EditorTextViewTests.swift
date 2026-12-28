@@ -190,9 +190,12 @@ struct EditorTextViewTests {
 
     @Test("すべてコピーは、改行と空行を書いたとおりに残し、記法だけの行を含めない")
     func copyKeepsLineBreaks() {
-        editorCopyDraftToPasteboard(draftMarkdown: "# 朝\n昼\n\n\n夜\n- [ ] \n\n")
-        #expect(UIPasteboard.general.string == "# 朝\n昼\n\n\n夜")
-        #expect(UIPasteboard.general.contains(pasteboardTypes: ["public.rtf"]))
+        // 共有のペーストボードを読むと、OS がペーストの許可を求めてテストが止まることがあるため、専用のものを使う。
+        let pasteboard = UIPasteboard.withUniqueName()
+        editorCopyDraftToPasteboard(draftMarkdown: "# 朝\n昼\n\n\n夜\n- [ ] \n\n", pasteboard: pasteboard)
+        #expect(pasteboard.string == "# 朝\n昼\n\n\n夜")
+        #expect(pasteboard.contains(pasteboardTypes: ["public.rtf"]))
+        UIPasteboard.remove(withName: pasteboard.name)
     }
 
     @Test("長い本文でも、1文字の入力で装飾の引き直しが入力を待たせない")

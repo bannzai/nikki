@@ -10,16 +10,20 @@ import AppKit
 #if canImport(UIKit)
 /// コピーのリッチテキスト表現に使うプラットフォームのフォント型。
 private typealias EditorCopyFont = UIFont
+/// コピーの書き込み先に使うプラットフォームのペーストボード型。
+typealias EditorCopyPasteboard = UIPasteboard
 #else
 /// コピーのリッチテキスト表現に使うプラットフォームのフォント型。
 private typealias EditorCopyFont = NSFont
+/// コピーの書き込み先に使うプラットフォームのペーストボード型。
+typealias EditorCopyPasteboard = NSPasteboard
 #endif
 
 /// 編集中の本文全体を、markdown のプレーンテキストとリッチテキストの2表現でペーストボードへ書き込む。
 /// どちらにも、日記へ保存する時と同じく、書き終えていない空のブロックは含めない。
 /// markdown を扱えるペースト先には「## 」「- [ ] 」の記法付きテキストとして、リッチテキストを
 /// 扱えるペースト先には見出しサイズ・チェックボックスが反映された形で貼れるようにする(issue #100)。
-func editorCopyDraftToPasteboard(draftMarkdown: String) {
+func editorCopyDraftToPasteboard(draftMarkdown: String, pasteboard: EditorCopyPasteboard) {
     let markdown = editorBodyMarkdown(draftMarkdown: draftMarkdown)
     let attributed = editorCopyAttributedString(blocks: Block.blocks(fromMarkdown: markdown))
     let rtfData = try? attributed.data(
@@ -32,13 +36,13 @@ func editorCopyDraftToPasteboard(draftMarkdown: String) {
     if let rtfData {
         item[UTType.rtf.identifier] = rtfData
     }
-    UIPasteboard.general.items = [item]
+    pasteboard.items = [item]
     #else
-    NSPasteboard.general.clearContents()
+    pasteboard.clearContents()
     if let rtfData {
-        NSPasteboard.general.setData(rtfData, forType: .rtf)
+        pasteboard.setData(rtfData, forType: .rtf)
     }
-    NSPasteboard.general.setString(markdown, forType: .string)
+    pasteboard.setString(markdown, forType: .string)
     #endif
 }
 
