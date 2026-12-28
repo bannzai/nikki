@@ -46,7 +46,7 @@ struct EditorPage: View {
             trailingButtonText: String(localized: "Template"),
             onTrailingButtonTap: {
                 // 戻った時に entry から本文を読み直すため、書きかけを遷移の前に書き戻す。
-                // 遷移時の onDisappear に任せると、macOS で書きかけが失われた。
+                // macOS では一覧へ遷移しても onDisappear が呼ばれない (macOS 26.6 で実測)。
                 commitDraft()
                 notebookListIsPresented = true
             }
