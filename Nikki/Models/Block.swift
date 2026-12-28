@@ -272,8 +272,11 @@ nonisolated extension Block {
             }
             return true
         }
-        // HTML の閉じタグは、タグ名の大文字と小文字を区別せず、> の前の空白を許す。
-        if let closingTagRange = htmlLine.range(of: "</details\\s*>", options: [.regularExpression, .caseInsensitive]) {
+        if let closingTagRange = closingTagRange(
+            name: "details",
+            line: htmlLine,
+            start: tagEnd(line: htmlLine, start: htmlLine.startIndex) ?? htmlLine.startIndex
+        ) {
             return !htmlLine[closingTagRange.upperBound...].allSatisfy(\.isWhitespace)
         }
         return false
@@ -313,11 +316,17 @@ nonisolated extension Block {
         return nil
     }
 
-    /// <summary> 開始タグ (属性付きも許す) と </summary> に挟まれた要約。summary タグが無ければ nil。
+    /// start から探した、name の最初の閉じタグの範囲。無ければ nil。
+    private static func closingTagRange(name: String, line: String, start: String.Index) -> Range<String.Index>? {
+        // HTML の閉じタグは、タグ名の大文字と小文字を区別せず、> の前の空白を許す。
+        line.range(of: "</\(name)\\s*>", options: [.regularExpression, .caseInsensitive], range: start..<line.endIndex)
+    }
+
+    /// summary の開始タグ (属性付きも許す) と閉じタグに挟まれた要約。summary タグが無ければ nil。
     private static func detailsSummary(line: String) -> String? {
-        guard let summaryStart = line.range(of: "<summary"),
+        guard let summaryStart = line.range(of: "<summary", options: .caseInsensitive),
             let summaryTagEnd = tagEnd(line: line, start: summaryStart.upperBound),
-            let summaryClose = line.range(of: "</summary>", range: summaryTagEnd..<line.endIndex)
+            let summaryClose = closingTagRange(name: "summary", line: line, start: summaryTagEnd)
         else {
             return nil
         }
