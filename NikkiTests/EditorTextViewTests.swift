@@ -167,6 +167,20 @@ struct EditorTextViewTests {
         }
     }
 
+    @Test("画面の外の行のチェックボックスも、置いた時点で確定した位置にあり、行の順に重ならずに並ぶ")
+    func checkboxesArePlacedOutsideVisibleArea() {
+        let editing = Editing(markdown: longMarkdown, caretLocation: 0)
+        #expect(editing.coordinator.checkboxViews.count == 100)
+        #expect(editing.coordinator.checkboxViews.allSatisfy { !$0.isHidden && $0.frame.width > 0 })
+        #expect(
+            zip(editing.coordinator.checkboxViews, editing.coordinator.checkboxViews.dropFirst())
+                .allSatisfy { $0.frame.maxY <= $1.frame.minY }
+        )
+        let placedFrames = editing.coordinator.checkboxViews.map(\.frame)
+        editing.coordinator.placeCheckboxes()
+        #expect(editing.coordinator.checkboxViews.map(\.frame) == placedFrames)
+    }
+
     @Test("長い本文を下端から上へスクロールしても、見えているチェックリスト行にチェックボックスが出て、位置が行とそろう")
     func checkboxesFollowLinesWhileScrollingUp() {
         let editing = Editing(markdown: longMarkdown, caretLocation: 0)
