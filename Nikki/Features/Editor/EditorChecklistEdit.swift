@@ -12,7 +12,7 @@ struct EditorTextEdit: Equatable {
 }
 
 /// チェックリスト行で Return を押した時の置き換え。本文のある項目では次の行に未完了の項目を続け、
-/// 空の項目では記法を消してリストを終える (Obsidian と同じ)。チェックリスト行でない時と、
+/// 空の項目 (空白だけの項目を含む) では記法を消してリストを終える (Obsidian と同じ)。チェックリスト行でない時と、
 /// キャレットが記法の中か前にある時、
 /// 選択が後ろの行の行頭か、後ろの項目の記法の途中で終わる時は nil を返し、普通の改行に任せる。
 /// - Parameter selectedRange: 改行で置き換わる範囲 (キャレットだけなら長さ 0)。
@@ -43,7 +43,9 @@ func editorReturnEdit(text: NSString, selectedRange: NSRange) -> EditorTextEdit?
     {
         return nil
     }
-    if selectedRange.length == 0, contentRange.length == syntaxRange.length {
+    if selectedRange.length == 0,
+        text.substring(with: contentRange).dropFirst(Block.uncheckedPrefix.count).allSatisfy(\.isWhitespace)
+    {
         return EditorTextEdit(
             range: contentRange,
             replacement: "",
@@ -64,7 +66,7 @@ func editorReturnEdit(text: NSString, selectedRange: NSRange) -> EditorTextEdit?
 /// 変える行が無い時は nil を返す。
 func editorChecklistToggleEdit(text: NSString, selectedRange: NSRange) -> EditorTextEdit? {
     let targetRange = editorLineContentRange(lineRange: text.lineRange(for: selectedRange), text: text)
-    let lineTexts = text.substring(with: targetRange).components(separatedBy: "\n")
+    let lineTexts = text.substring(with: targetRange).components(separatedBy: .newlines)
     let lineStyles = lineTexts.map { editorLineStyle(lineText: $0) }
 
     /// index の行が、チェックボックスを付ける対象か。
@@ -85,7 +87,7 @@ func editorChecklistToggleEdit(text: NSString, selectedRange: NSRange) -> Editor
         return false
     }
 
-    var newLineTexts: [String] = []
+    var replacement = ""
     var newSelectionStart = selectedRange.location
     var newSelectionEnd = NSMaxRange(selectedRange)
     var lineLocation = targetRange.location
@@ -94,7 +96,7 @@ func editorChecklistToggleEdit(text: NSString, selectedRange: NSRange) -> Editor
             // 「- 」で始まる箇条書きは、行頭の「- 」をチェックボックスの記法の一部として使う。
             let keptPrefix = lineText.hasPrefix("- ") ? "- " : ""
             let inserted = String(Block.uncheckedPrefix.dropFirst(keptPrefix.count))
-            newLineTexts.append(keptPrefix + inserted + lineText.dropFirst(keptPrefix.count))
+            replacement += keptPrefix + inserted + lineText.dropFirst(keptPrefix.count)
             // 文字を足した位置より後ろにあるキャレット・選択の端は、足した文字の分だけ後ろへずらす。
             let insertedLocation = lineLocation + keptPrefix.utf16.count
             if selectedRange.location >= insertedLocation {
@@ -104,21 +106,25 @@ func editorChecklistToggleEdit(text: NSString, selectedRange: NSRange) -> Editor
                 newSelectionEnd += inserted.utf16.count
             }
         } else if case .checklistItem = lineStyles[index], !addsAnyCheckbox {
-            newLineTexts.append(
+            replacement +=
                 (completes ? Block.checkedPrefix : Block.uncheckedPrefix) + lineText.dropFirst(Block.uncheckedPrefix.count)
-            )
         } else {
-            newLineTexts.append(lineText)
+            replacement += lineText
         }
-        lineLocation += lineText.utf16.count + 1
+        lineLocation += lineText.utf16.count
+        // LF 以外の改行 (U+2028 等) も、元の文字のまま残す。
+        if lineLocation < NSMaxRange(targetRange) {
+            replacement += text.substring(with: NSRange(location: lineLocation, length: 1))
+            lineLocation += 1
+        }
     }
 
-    if newLineTexts == lineTexts {
+    if replacement == text.substring(with: targetRange) {
         return nil
     }
     return EditorTextEdit(
         range: targetRange,
-        replacement: newLineTexts.joined(separator: "\n"),
+        replacement: replacement,
         selectedRange: NSRange(location: newSelectionStart, length: newSelectionEnd - newSelectionStart)
     )
 }

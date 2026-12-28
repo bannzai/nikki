@@ -33,7 +33,7 @@ struct EditorChecklistEditTests {
         )
     }
 
-    @Test("空の項目の Return は、記法を消してリストを終える", arguments: ["- [ ] ", "- [x] "])
+    @Test("空の項目と空白だけの項目の Return は、記法を消してリストを終える", arguments: ["- [ ] ", "- [x] ", "- [ ]   ", "- [ ] \u{3000}"])
     func returnOnEmptyItemEndsChecklist(line: String) {
         let edit = editorReturnEdit(text: ("朝\n" + line + "\n昼") as NSString, selectedRange: NSRange(location: 8, length: 0))
         #expect(applied(edit: edit, text: "朝\n" + line + "\n昼") == "朝\n\n昼")
@@ -149,6 +149,13 @@ struct EditorChecklistEditTests {
                 text: text
             ) == expectedText
         )
+    }
+
+    @Test("LF 以外の改行で区切られた行も、改行の文字を残してすべて切り替わる")
+    func toggleKeepsLineSeparator() {
+        let edit = editorChecklistToggleEdit(text: "- [ ] 朝\u{2028}- [ ] 昼", selectedRange: NSRange(location: 0, length: 15))
+        #expect(edit?.replacement == "- [x] 朝\u{2028}- [x] 昼")
+        #expect(edit?.selectedRange == NSRange(location: 0, length: 15))
     }
 
     @Test("複数行に付けると、選択の両端が付けた文字の分だけずれる")
