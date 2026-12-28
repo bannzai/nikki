@@ -344,10 +344,24 @@ struct EditorTextViewTests {
         let cardFrames = editing.coordinator.cardControllers.filter { !$0.view.isHidden }.map(\.view.frame)
         #expect(checkboxFrames.count == 100)
         #expect(cardFrames.count == 100)
-        let frames = (checkboxFrames + cardFrames).sorted { $0.minY < $1.minY }
+        let frames = zip(checkboxFrames, cardFrames).flatMap { [$0, $1] }
         #expect(zip(frames, frames.dropFirst()).allSatisfy { $0.maxY <= $1.minY })
         editing.coordinator.placeOverlays()
         #expect(editing.coordinator.cardControllers.filter { !$0.view.isHidden }.map(\.view.frame) == cardFrames)
+    }
+
+    @Test("折りたたみの開閉を、取り消しとやり直しで行き来できる")
+    func detailsToggleIsUndoable() throws {
+        let editing = Editing(markdown: "<details><summary>メモ</summary></details>\n朝", caretLocation: 41)
+        let window = hostingWindow(editing: editing)
+        editing.coordinator.cardControllers[0].rootView.onToggle()
+        #expect(editing.source.markdown == "<details open><summary>メモ</summary></details>\n朝")
+        let undoManager = try #require(editing.textView.undoManager)
+        undoManager.undo()
+        #expect(editing.source.markdown == "<details><summary>メモ</summary></details>\n朝")
+        undoManager.redo()
+        #expect(editing.source.markdown == "<details open><summary>メモ</summary></details>\n朝")
+        window.isHidden = true
     }
 
     @Test("折りたたみの開閉が本文に入る。ロック中は変わらない")

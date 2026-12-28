@@ -76,11 +76,32 @@ struct EditorHTMLCardTests {
         )
     }
 
-    @Test("開始タグの閉じていない details の行は、開閉しない")
-    func unclosedDetailsIsNotToggled() {
+    @Test("垂直タブ・改ページの混ざる行は、後ろの文字が隠れないようカードにしない", arguments: ["\u{B}", "\u{C}"])
+    func lineWithVerticalTabIsNotCard(character: String) {
+        #expect(
+            editorHTMLCards(
+                text: "<img alt=\"a\">\(character)朝\n夜" as NSString,
+                selectedRange: NSRange(location: 17, length: 0)
+            ).isEmpty
+        )
+    }
+
+    @Test(
+        "書き換えても開閉が裏返らない details の行は、押しても本文を変えない",
+        arguments: [
+            "<details class=\"a\"",
+            "<details class=\"a><summary>メモ</summary></details>",
+            "<details title=\"a>b",
+            "<details/>",
+        ]
+    )
+    func malformedDetailsIsNotToggled(lineText: String) {
         #expect(
             editorDetailsToggleEdit(
-                card: EditorHTMLCard(lineRange: NSRange(location: 0, length: 18), lineText: "<details class=\"a\""),
+                card: EditorHTMLCard(
+                    lineRange: NSRange(location: 0, length: (lineText as NSString).length),
+                    lineText: lineText
+                ),
                 selectedRange: NSRange(location: 0, length: 0)
             ) == nil
         )

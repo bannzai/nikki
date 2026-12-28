@@ -41,7 +41,7 @@ let editorHTMLCardVerticalSpacing: CGFloat = 6
 /// カードの高さ。img は EditorImageBlock の高さ、details は要約を1行で見せる EditorDetailsBlock が収まる高さ。
 func editorHTMLCardHeight(lineText: String) -> CGFloat {
     if case .image = Block.blocks(fromMarkdown: lineText).first {
-        return 150
+        return EditorImageBlock.height
     }
     return 48
 }
@@ -52,14 +52,15 @@ func editorHTMLCardLineHeight(lineText: String) -> CGFloat {
 }
 
 /// details の行の開閉を裏返す置き換え。行より後ろにあるキャレット・選択は、変わった文字数だけずらす。
-/// details でない行と、開始タグが閉じていない行 (open を付けても開いた状態と読まれない) では nil を返す。
+/// details でない行と、書き換えても開閉が裏返ったと読まれない行 (開始タグや引用符が閉じていない行など) では nil を返す。
+/// 書き換えると、押すたびに open が本文に増えていくため。
 func editorDetailsToggleEdit(card: EditorHTMLCard, selectedRange: NSRange) -> EditorTextEdit? {
     guard case .details(_, _, let isCollapsed, _) = Block.blocks(fromMarkdown: card.lineText).first,
-        card.lineText.contains(">")
+        case let replacement = Block.togglingDetailsOpenAttribute(rawMarkdown: card.lineText, opens: isCollapsed),
+        case .details(_, _, !isCollapsed, _) = Block.blocks(fromMarkdown: replacement).first
     else {
         return nil
     }
-    let replacement = Block.togglingDetailsOpenAttribute(rawMarkdown: card.lineText, opens: isCollapsed)
     return EditorTextEdit(
         range: card.lineRange,
         replacement: replacement,

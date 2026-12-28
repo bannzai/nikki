@@ -317,6 +317,7 @@ extension EditorTextView: UIViewRepresentable {
             }
             textView.becomeFirstResponder()
             textView.selectedRange = NSRange(location: NSMaxRange(card.lineRange), length: 0)
+            textView.scrollRangeToVisible(textView.selectedRange)
         }
 
         /// チェックボックスを、カーソルの無いチェックリスト行に合わせて作り直す。位置は placeCheckboxes で決める。
@@ -815,6 +816,7 @@ extension EditorTextView: NSViewRepresentable {
             }
             textView.window?.makeFirstResponder(textView)
             textView.setSelectedRange(NSRange(location: NSMaxRange(card.lineRange), length: 0))
+            textView.scrollRangeToVisible(textView.selectedRange())
         }
 
         /// チェックボックスのオーバーレイを、カーソルの無いチェックリスト行の記法の位置へ並べ直す。
