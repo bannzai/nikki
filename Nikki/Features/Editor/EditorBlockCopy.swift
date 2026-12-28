@@ -27,6 +27,7 @@ func editorCopyDraftToPasteboard(draftMarkdown: String, pasteboard: EditorCopyPa
 /// markdown を、そのままのプレーンテキストとリッチテキストの2表現でペーストボードへ書き込む。
 /// markdown を扱えるペースト先には「## 」「- [ ] 」の記法付きテキストとして、リッチテキストを
 /// 扱えるペースト先には見出しサイズ・チェックボックスが反映された形で貼れるようにする(issue #100)。
+/// 空白や改行だけの時は、書式つきの中身が空になり何も貼れなくなるため、プレーンテキストだけにする。
 func editorCopyToPasteboard(markdown: String, pasteboard: EditorCopyPasteboard) {
     let attributed = editorCopyAttributedString(blocks: Block.blocks(fromMarkdown: markdown))
     let rtfData = try? attributed.data(
@@ -36,13 +37,13 @@ func editorCopyToPasteboard(markdown: String, pasteboard: EditorCopyPasteboard) 
     #if canImport(UIKit)
     // 1つの item に複数表現を入れ、ペースト先が扱える方の表現を選ばせる。
     var item: [String: Any] = [UTType.utf8PlainText.identifier: markdown]
-    if let rtfData {
+    if let rtfData, attributed.length > 0 {
         item[UTType.rtf.identifier] = rtfData
     }
     pasteboard.items = [item]
     #else
     pasteboard.clearContents()
-    if let rtfData {
+    if let rtfData, attributed.length > 0 {
         pasteboard.setData(rtfData, forType: .rtf)
     }
     pasteboard.setString(markdown, forType: .string)

@@ -1084,20 +1084,28 @@ final class EditorNSTextView: NSTextView {
         return true
     }
 
-    /// ドラッグで落とされた時などに読み取る形式。標準はリッチテキストを選ぶが、記法を落とした表示用の文字列のため、
-    /// 本文の中で選択範囲を動かしただけで記法が消える。プレーンテキスト (markdown) があれば必ずそちらを選ぶ。
+    /// ドラッグで落とされた時などに読み取る形式。標準がリッチテキストを選ぶ時、プレーンテキスト (markdown) もあればそちらにする。
+    /// リッチテキストは記法を落とした表示用の文字列のため、本文の中で選択範囲を動かしただけで記法が消える。
+    /// ファイルや URL など、リッチテキスト以外が選ばれる時は変えない。
     override func preferredPasteboardType(
         from availableTypes: [NSPasteboard.PasteboardType],
         restrictedToTypesFrom allowedTypes: [NSPasteboard.PasteboardType]?
     ) -> NSPasteboard.PasteboardType? {
-        if availableTypes.contains(.string), allowedTypes?.contains(.string) != false {
-            return .string
+        let preferredType = super.preferredPasteboardType(from: availableTypes, restrictedToTypesFrom: allowedTypes)
+        // OS は古い名前の形式で問い合わせ・返答する (macOS 27 でドラッグを落として実測) ため、新旧の両方の名前で見る。
+        if [.rtf, .rtfd, .html, .init("NeXT Rich Text Format v1.0 pasteboard type"), .init("NeXT RTFD pasteboard type")]
+            .contains(preferredType)
+        {
+            return super.preferredPasteboardType(
+                from: availableTypes,
+                restrictedToTypesFrom: [.string, .init("NSStringPboardType")]
+            ) ?? preferredType
         }
-        return super.preferredPasteboardType(from: availableTypes, restrictedToTypesFrom: allowedTypes)
+        return preferredType
     }
 
     override func paste(_ sender: Any?) {
-        // 「すべてコピー」はプレーンテキスト (markdown) とリッチテキストの2表現を書き込む。
+        // コピーと「すべてコピー」はプレーンテキスト (markdown) とリッチテキストの2表現を書き込む。
         // isRichText の NSTextView は RTF を選ぶが、RTF は記法を落とした表示用の文字列のため、
         // 貼り付けると markdown ソースとして再解釈できなくなる。貼り付けは常にプレーンを使う。
         pasteAsPlainText(sender)
