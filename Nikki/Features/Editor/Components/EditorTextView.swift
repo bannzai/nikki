@@ -89,6 +89,9 @@ extension EditorTextView: UIViewRepresentable {
         textView.onLayout = { [weak coordinator = context.coordinator] in
             coordinator?.placeOverlays()
         }
+        textView.onLayoutSizeChange = { [weak coordinator = context.coordinator] in
+            coordinator?.updateOverlays()
+        }
         context.coordinator.textView = textView
         context.coordinator.paperColor = context.environment.paperColor
         context.coordinator.restyleAll()
@@ -238,6 +241,7 @@ extension EditorTextView: UIViewRepresentable {
         }
 
         /// カードを、カーソルの無い img・details の行に合わせて作り直し、行の位置へ並べる。
+        /// 本文全体の配置は、先に呼ばれる updateCheckboxes が確定させている。
         func updateCards() {
             guard let textView else {
                 return
@@ -254,7 +258,7 @@ extension EditorTextView: UIViewRepresentable {
                 }
                 cardControllers[index].rootView = cardView(card: card)
             }
-            placeOverlays()
+            placeCards()
         }
 
         /// チェックボックスとカードを、今の配置での行の位置に置き直す。
@@ -263,16 +267,11 @@ extension EditorTextView: UIViewRepresentable {
             placeCards()
         }
 
-        /// チェックボックスを、今の配置での記法の位置に置く。画面外の行は高さが概算で、スクロールで確定すると
-        /// 前後の行の位置も動くため、配置のたびに呼び、配置が確定した行のものだけを表示する。
+        /// チェックボックスを、今の配置での記法の位置に置く。配置が確定していない行のものは隠す。
         func placeCheckboxes() {
             guard let textView, let textLayoutManager = textView.textLayoutManager else {
                 return
             }
-            // 見えている行の配置を先に確定させる。確定させないと、スクロールで見え始めた行に出ない。
-            textLayoutManager.ensureLayout(
-                for: textView.bounds.offsetBy(dx: -textView.textContainerInset.left, dy: -textView.textContainerInset.top)
-            )
             for (index, view) in checkboxViews.enumerated() {
                 if index < boxes.count,
                     let syntaxFrame = editorTextFrame(textLayoutManager: textLayoutManager, range: boxes[index].syntaxRange)
@@ -285,7 +284,7 @@ extension EditorTextView: UIViewRepresentable {
             }
         }
 
-        /// カードを、今の配置での行の位置に置く。見えている行の配置は placeCheckboxes が確定させている。
+        /// カードを、今の配置での行の位置に置く。配置が確定していない行のものは隠す。
         private func placeCards() {
             guard let textView, let textLayoutManager = textView.textLayoutManager else {
                 return
@@ -318,7 +317,7 @@ extension EditorTextView: UIViewRepresentable {
 
         /// チェックボックスを、カーソルの無いチェックリスト行に合わせて作り直す。位置は placeCheckboxes で決める。
         func updateCheckboxes() {
-            guard let textView else {
+            guard let textView, let textLayoutManager = textView.textLayoutManager else {
                 return
             }
             boxes = editorChecklistBoxes(text: textView.text as NSString, selectedRange: textView.selectedRange)
@@ -334,7 +333,11 @@ extension EditorTextView: UIViewRepresentable {
                 }
                 checkboxViews[index].setNeedsDisplay()
             }
-            textView.layoutIfNeeded()
+            // 画面外の行は概算の高さで置かれ、置いた後に確定して位置が動く (iOS 26.5 で実測)。先に全体の配置を
+            // 確定させて動かないようにし、見えている文字も確定した位置に描き直させる。
+            textLayoutManager.ensureLayout(for: textLayoutManager.documentRange)
+            placeCheckboxes()
+            textView.setNeedsLayout()
         }
 
         /// チェックリスト行の「[ ]」⇔「[x]」を裏返す。文字数が変わらない置換のため、キャレットは動かさない。
@@ -456,8 +459,12 @@ extension EditorTextView: UIViewRepresentable {
 final class EditorUITextView: UITextView {
     /// 配置のたびに呼ばれる (大きさの変化・スクロール・行の高さの確定)。重ねた表示を行の位置に置き直すのに使う。
     var onLayout: (() -> Void)?
+    /// 自身の大きさが変わった後の runloop で呼ばれる。幅が変わると行の折り返しと高さが変わるため、作り直しに使う。
+    var onLayoutSizeChange: (() -> Void)?
     /// 画面を開いた時と、テンプレート一覧から戻った時に、window に付いた後で呼ばれる。
     var onWindowAttach: (() -> Void)?
+    /// 前回レイアウト時の大きさ。スクロール (bounds の origin だけの変化) と区別する。
+    private var layoutedSize: CGSize = .zero
     /// ハードウェアキーボードの ⌘Return・⌘L が押された時に呼ばれる。
     var onChecklistToggle: (() -> Void)?
 
@@ -494,6 +501,13 @@ final class EditorUITextView: UITextView {
     override func layoutSubviews() {
         super.layoutSubviews()
         onLayout?()
+        if bounds.size != layoutedSize {
+            layoutedSize = bounds.size
+            // 配置の処理の最中に本文全体の配置を確定させないよう、次の runloop で知らせる (macOS では文字が消えた)。
+            DispatchQueue.main.async { [weak self] in
+                self?.onLayoutSizeChange?()
+            }
+        }
     }
 }
 
