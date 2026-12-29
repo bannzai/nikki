@@ -542,6 +542,96 @@ struct EditorTextViewTests {
         UIPasteboard.remove(withName: pasteboard.name)
     }
 
+    @Test("行の途中から選んだコピーと切り取りは、書式つきの方でも記号を落とさない")
+    func selectionFromMiddleOfLineKeepsSymbols() throws {
+        let editing = Editing(markdown: "タグ # 日記", caretLocation: 0)
+        let pasteboard = UIPasteboard.withUniqueName()
+        editing.textView.copyPasteboard = pasteboard
+        for write in [editing.textView.copy(_:), editing.textView.cut(_:)] {
+            pasteboard.items = []
+            editing.textView.selectedRange = NSRange(location: 3, length: 4)
+            write(nil)
+            #expect(
+                try NSAttributedString(
+                    data: #require(pasteboard.data(forPasteboardType: "public.rtf")),
+                    options: [.documentType: NSAttributedString.DocumentType.rtf],
+                    documentAttributes: nil
+                ).string == "# 日記"
+            )
+        }
+        UIPasteboard.remove(withName: pasteboard.name)
+    }
+
+    @Test("見出しの単語を切り取っても、記法の空白は消えない")
+    func cuttingWordKeepsSyntaxSpace() throws {
+        let source = Editing.Source(markdown: "## 夕方から")
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
+        window.rootViewController = UIHostingController(
+            rootView: EditorTextView(text: Binding(get: { source.markdown }, set: { source.markdown = $0 }), bodyFontSize: 15)
+        )
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let textView = try #require(editorTextView(rootView: window))
+        let pasteboard = UIPasteboard.withUniqueName()
+        textView.copyPasteboard = pasteboard
+        #expect(textView.smartInsertDeleteType == .no)
+        textView.selectedRange = NSRange(location: 3, length: 2)
+        textView.cut(nil)
+        #expect(source.markdown == "## から")
+        UIPasteboard.remove(withName: pasteboard.name)
+        window.isHidden = true
+    }
+
+    @Test("空白や改行だけを選んだコピーは、書式つきの中身が空になるため、テキストだけを書き込む")
+    func blankSelectionCopyWritesTextOnly() {
+        let editing = Editing(markdown: "朝\n\n昼", caretLocation: 0)
+        let pasteboard = UIPasteboard.withUniqueName()
+        editing.textView.copyPasteboard = pasteboard
+        editing.textView.selectedRange = NSRange(location: 1, length: 2)
+        editing.textView.copy(nil)
+        #expect(pasteboard.string == "\n\n")
+        #expect(!pasteboard.contains(pasteboardTypes: ["public.rtf"]))
+        UIPasteboard.remove(withName: pasteboard.name)
+    }
+
+    @Test("書き込み先を決めていないテキストビューは、共有のペーストボードにコピーする")
+    func selectionCopyWritesToGeneralPasteboard() {
+        let editing = Editing(markdown: "# 朝", caretLocation: 0)
+        editing.textView.selectedRange = NSRange(location: 0, length: 3)
+        let changeCount = UIPasteboard.general.changeCount
+        editing.textView.copy(nil)
+        // 中身を読むと OS がペーストの許可を求めることがあるため、変わった回数だけを見る。
+        #expect(UIPasteboard.general.changeCount > changeCount)
+    }
+
+    @Test("選択範囲のコピーと切り取りは、記法の付いたテキストとリッチテキストの両方を書き込む。選択が無い時は書き込まない")
+    func selectionCopyWritesTextAndRichText() throws {
+        let editing = Editing(markdown: "# 朝\n- [ ] 麦茶\n夜", caretLocation: 0)
+        let pasteboard = UIPasteboard.withUniqueName()
+        editing.textView.copyPasteboard = pasteboard
+        editing.textView.copy(nil)
+        editing.textView.cut(nil)
+        #expect(pasteboard.items.isEmpty)
+        #expect(editing.source.markdown == "# 朝\n- [ ] 麦茶\n夜")
+        editing.textView.selectedRange = NSRange(location: 0, length: 3)
+        editing.textView.copy(nil)
+        #expect(pasteboard.string == "# 朝")
+        #expect(
+            try NSAttributedString(
+                data: #require(pasteboard.data(forPasteboardType: "public.rtf")),
+                options: [.documentType: NSAttributedString.DocumentType.rtf],
+                documentAttributes: nil
+            ).string == "朝"
+        )
+        #expect(editing.source.markdown == "# 朝\n- [ ] 麦茶\n夜")
+        editing.textView.selectedRange = NSRange(location: 4, length: 9)
+        editing.textView.cut(nil)
+        #expect(pasteboard.string == "- [ ] 麦茶\n")
+        #expect(pasteboard.contains(pasteboardTypes: ["public.rtf"]))
+        #expect(editing.source.markdown == "# 朝\n夜")
+        UIPasteboard.remove(withName: pasteboard.name)
+    }
+
     @Test("長い本文でも、1文字の入力から配置が終わるまでの平均が待たせない")
     func typingInLongEntryStaysResponsive() {
         let editing = Editing(
@@ -658,6 +748,10 @@ struct EditorTextViewTests {
         window.contentView = hostingView
         hostingView.layoutSubtreeIfNeeded()
         let textView = try #require(editorTextView(rootView: hostingView))
+        // 単語を消す時に、記法の空白まで消える範囲へ広げない。
+        #expect(
+            textView.smartDeleteRange(forProposedRange: NSRange(location: 6, length: 2)) == NSRange(location: 6, length: 2)
+        )
         textView.setSelectedRange(NSRange(location: 8, length: 0))
         textView.insertNewline(nil)
         #expect(markdown == "- [ ] 麦茶\n- [ ] ")
@@ -947,8 +1041,8 @@ struct EditorTextViewTests {
         #expect(textView.selectedRange() == NSRange(location: isEditable ? 3 : 0, length: 0))
     }
 
-    @Test("選択範囲のコピーは、記法の付いたプレーンテキストだけを書き出す")
-    func selectionCopyWritesPlainTextOnly() {
+    @Test("選択範囲のコピーは、記法の付いたテキストと、記法を出さないリッチテキストの両方を書き出す")
+    func selectionCopyWritesTextAndRichText() throws {
         let textView = EditorNSTextView(usingTextLayoutManager: true)
         textView.isRichText = true
         textView.string = "# 朝\n昼"
@@ -956,13 +1050,162 @@ struct EditorTextViewTests {
         let pasteboard = NSPasteboard.withUniqueName()
         #expect(textView.writeSelection(to: pasteboard, types: textView.writablePasteboardTypes))
         #expect(pasteboard.string(forType: .string) == "# 朝")
-        #expect(pasteboard.data(forType: .rtf) == nil)
+        let richText = try NSAttributedString(
+            data: #require(pasteboard.data(forType: .rtf)),
+            options: [.documentType: NSAttributedString.DocumentType.rtf],
+            documentAttributes: nil
+        )
+        #expect(richText.string == "朝")
+        #expect(richText.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor != .clear)
 
         // 選択が無い時は、ペーストボードに今ある内容を消さない。
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         #expect(!textView.writeSelection(to: pasteboard, types: textView.writablePasteboardTypes))
         #expect(pasteboard.string(forType: .string) == "# 朝")
         pasteboard.releaseGlobally()
+    }
+
+    @Test("離れた範囲を選んだコピーは、すべての範囲を書き出し、行の途中から選んだ記号も落とさない")
+    func multipleSelectionCopyWritesAllRanges() throws {
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.isRichText = true
+        textView.string = "# 朝\nタグ # 日記"
+        textView.setSelectedRanges(
+            [NSValue(range: NSRange(location: 0, length: 3)), NSValue(range: NSRange(location: 7, length: 4))],
+            affinity: .downstream,
+            stillSelecting: false
+        )
+        let pasteboard = NSPasteboard.withUniqueName()
+        #expect(textView.writeSelection(to: pasteboard, types: textView.writablePasteboardTypes))
+        #expect(pasteboard.string(forType: .string) == "# 朝\n# 日記")
+        #expect(
+            try NSAttributedString(
+                data: #require(pasteboard.data(forType: .rtf)),
+                options: [.documentType: NSAttributedString.DocumentType.rtf],
+                documentAttributes: nil
+            ).string == "朝\n# 日記"
+        )
+        pasteboard.releaseGlobally()
+    }
+
+    @Test("改行だけを選んだコピーは、書式つきの中身が空になるため、テキストだけを書き出す")
+    func blankSelectionCopyWritesTextOnly() {
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.isRichText = true
+        textView.string = "朝\n\n昼"
+        textView.setSelectedRange(NSRange(location: 1, length: 2))
+        let pasteboard = NSPasteboard.withUniqueName()
+        #expect(textView.writeSelection(to: pasteboard, types: textView.writablePasteboardTypes))
+        #expect(pasteboard.string(forType: .string) == "\n\n")
+        #expect(pasteboard.data(forType: .rtf) == nil)
+        pasteboard.releaseGlobally()
+    }
+
+    @Test("両方の形式を持つ内容をドラッグで落としても、記法の付いたテキストが入る")
+    func droppedContentKeepsMarkdown() {
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.isRichText = true
+        textView.frame = NSRect(x: 0, y: 0, width: 300, height: 300)
+        let window = NSWindow(contentRect: textView.frame, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(textView)
+        let pasteboard = NSPasteboard.withUniqueName()
+        editorCopyDraftToPasteboard(draftMarkdown: "- [ ] 麦茶", pasteboard: pasteboard)
+        let draggingInfo = StubDraggingInfo(draggingPasteboard: pasteboard, draggingDestinationWindow: window)
+        _ = textView.draggingEntered(draggingInfo)
+        _ = textView.draggingUpdated(draggingInfo)
+        #expect(textView.prepareForDragOperation(draggingInfo))
+        #expect(textView.performDragOperation(draggingInfo))
+        #expect(textView.string == "- [ ] 麦茶")
+        pasteboard.releaseGlobally()
+    }
+
+    @Test("HTML とテキストを持つ内容はテキストで読み、リッチテキストだけの内容はそのまま読む")
+    func richContentIsReadAsTextOnlyWhenTextExists() {
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.isRichText = true
+        let pasteboard = NSPasteboard.withUniqueName()
+        pasteboard.clearContents()
+        pasteboard.setString("<h1>朝</h1>", forType: .html)
+        pasteboard.setString("# 朝", forType: .string)
+        #expect(textView.readSelection(from: pasteboard))
+        #expect(textView.string == "# 朝")
+
+        textView.string = ""
+        pasteboard.clearContents()
+        pasteboard.setData(Data("{\\rtf1 abc}".utf8), forType: .rtf)
+        #expect(textView.readSelection(from: pasteboard))
+        #expect(textView.string == "abc")
+        pasteboard.releaseGlobally()
+    }
+
+    @Test("ファイルとテキストを持つ内容では、標準が選ぶ形式を変えない")
+    func fileContentKeepsStandardType() {
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.isRichText = true
+        let standardTextView = NSTextView(usingTextLayoutManager: true)
+        standardTextView.isRichText = true
+        let pasteboard = NSPasteboard.withUniqueName()
+        pasteboard.clearContents()
+        pasteboard.writeObjects([URL(fileURLWithPath: "/tmp/a.txt") as NSURL])
+        pasteboard.setString("a.txt", forType: .string)
+        #expect(
+            textView.preferredPasteboardType(from: pasteboard.types ?? [], restrictedToTypesFrom: textView.acceptableDragTypes)
+                == standardTextView.preferredPasteboardType(
+                    from: pasteboard.types ?? [],
+                    restrictedToTypesFrom: standardTextView.acceptableDragTypes
+                )
+        )
+        pasteboard.releaseGlobally()
+    }
+
+    /// テキストビューの左上に落とすドラッグ。ほかのアプリから来た (元のビューが無い) ものとして振る舞う。
+    private final class StubDraggingInfo: NSObject, NSDraggingInfo {
+        /// 落とす内容の入ったペーストボード。
+        let draggingPasteboard: NSPasteboard
+        /// 落とす先のテキストビューがある window。
+        let draggingDestinationWindow: NSWindow?
+        /// ドラッグ元が許す操作。テキストのドラッグ元が普通に許すものをすべて許し、操作の種類で断られないようにする。
+        let draggingSourceOperationMask: NSDragOperation = [.copy, .move, .generic]
+        /// 落とす位置 (window の座標)。
+        let draggingLocation = NSPoint(x: 5, y: 290)
+        /// ドラッグ中の画像の位置。落とす位置と同じにする。
+        let draggedImageLocation = NSPoint(x: 5, y: 290)
+        /// ドラッグ中の画像。使わないため無し。
+        let draggedImage: NSImage? = nil
+        /// ドラッグ元のビュー。ほかのアプリから来たものとするため無し。
+        let draggingSource: Any? = nil
+        /// ドラッグごとの番号。1 回しか落とさないため固定。
+        let draggingSequenceNumber = 1
+        /// スプリングローディングの強調。使わない。
+        let springLoadingHighlight = NSSpringLoadingHighlight.none
+        /// 複数の項目の並べ方。項目は 1 つのため無し。
+        var draggingFormation = NSDraggingFormation.none
+        /// 落とした先へ画像を動かすか。使わない。
+        var animatesToDestination = false
+        /// 落とせる項目の数。落とす内容は 1 つのため 1。
+        var numberOfValidItemsForDrop = 1
+
+        /// 落とす内容と、落とす先の window を受け取る。
+        init(draggingPasteboard: NSPasteboard, draggingDestinationWindow: NSWindow) {
+            self.draggingPasteboard = draggingPasteboard
+            self.draggingDestinationWindow = draggingDestinationWindow
+        }
+
+        /// 画像を戻すアニメーション。画像が無いため何もしない。
+        func slideDraggedImage(to screenPoint: NSPoint) {}
+
+        /// スプリングローディングの取り消し。使わないため何もしない。
+        func resetSpringLoading() {}
+
+        /// ドラッグ中の項目の列挙。画像の差し替えにだけ使われるため何もしない。
+        func enumerateDraggingItems(
+            options enumOpts: NSDraggingItemEnumerationOptions,
+            for view: NSView?,
+            classes classArray: [AnyClass],
+            searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+            using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
+        ) {}
     }
 
     @Test("表示中のチェックボックスだけが、項目名と完了の状態を持つ子要素になり、読み上げからも押せる")

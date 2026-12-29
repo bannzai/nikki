@@ -85,6 +85,9 @@ extension EditorTextView: UIViewRepresentable {
         // 記法や HTML の引用符・ハイフンが自動置換 (スマート引用符・スマートダッシュ) で壊れないようにする。
         textView.smartQuotesType = .no
         textView.smartDashesType = .no
+        // 単語の切り取り・貼り付けの時に前後の空白を足し引きする機能。「## 夕方から」の「夕方」を切り取ると「## 」の空白まで
+        // 消えて見出しでなくなるため止める。
+        textView.smartInsertDeleteType = .no
         textView.text = text
         textView.onLayout = { [weak coordinator = context.coordinator] in
             coordinator?.placeOverlays()
@@ -467,6 +470,10 @@ extension EditorTextView: UIViewRepresentable {
 
 /// 配置の変化とショートカットをコーディネータへ伝えるテキストビュー。
 final class EditorUITextView: UITextView {
+    /// コピー・切り取りの書き込み先。nil の時は共有のペーストボードに書き込む。
+    /// init(usingTextLayoutManager:) で作ると Swift で書いた初期値が入らず 0 で埋まる (iOS 27 の Simulator で実測) ため、
+    /// 初期値を持たせず nil で表す。
+    var copyPasteboard: UIPasteboard?
     /// 配置のたびに呼ばれる (大きさの変化・スクロール・行の高さの確定)。重ねた表示を行の位置に置き直すのに使う。
     var onLayout: (() -> Void)?
     /// 自身の大きさが変わった後の runloop で呼ばれる。幅が変わると行の折り返しと高さが変わるため、作り直しに使う。
@@ -502,6 +509,34 @@ final class EditorUITextView: UITextView {
                 command.wantsPriorityOverSystemBehavior = true
                 return command
             }
+    }
+
+    /// 選択範囲の markdown。選択が無い時は空文字列。
+    private var selectedMarkdown: String {
+        (text as NSString).substring(with: selectedRange)
+    }
+
+    /// 選択範囲を markdown とリッチテキストの2表現でコピーする。標準のコピーは、記法を隠すための装飾 (透明な文字など) を
+    /// リッチテキストとして渡すため使わない。
+    override func copy(_ sender: Any?) {
+        if !selectedMarkdown.isEmpty {
+            editorCopyToPasteboard(
+                markdown: selectedMarkdown,
+                blocks: editorSelectionBlocks(text: text as NSString, selectedRange: selectedRange),
+                pasteboard: copyPasteboard ?? .general
+            )
+        }
+    }
+
+    /// 選択範囲をコピーと同じ2表現で書き込んで取り除く。取り除くのは取り消しに乗る標準の切り取りに任せ、
+    /// 標準が書き込んだ内容を後から置き換える。
+    override func cut(_ sender: Any?) {
+        let cutMarkdown = selectedMarkdown
+        let cutBlocks = editorSelectionBlocks(text: text as NSString, selectedRange: selectedRange)
+        super.cut(sender)
+        if !cutMarkdown.isEmpty {
+            editorCopyToPasteboard(markdown: cutMarkdown, blocks: cutBlocks, pasteboard: copyPasteboard ?? .general)
+        }
     }
 
     /// ⌘Return・⌘L のショートカット。
@@ -598,6 +633,8 @@ extension EditorTextView: NSViewRepresentable {
         // 「- [ ]」等の記法が自動置換 (スマート引用符・スマートダッシュ) で壊れないようにする。
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
+        // 単語の削除・貼り付けの時に前後の空白を足し引きする機能。「## 」「- [ ] 」の空白まで消えて記法が壊れるため止める。
+        textView.smartInsertDeleteEnabled = false
         textView.textContainerInset = editorTextInset
         textView.textContainer?.lineFragmentPadding = 0
         textView.isVerticallyResizable = true
@@ -1038,14 +1075,13 @@ final class EditorNSTextView: NSTextView {
             + subviews.filter { ($0 is EditorCheckboxOverlayView || $0 is NSHostingView<EditorHTMLCardView>) && !$0.isHidden }
     }
 
-    /// 選択範囲のコピー・切り取り・ドラッグで書き出す形式。記法を隠すための装飾 (透明な文字など) を
-    /// ほかのアプリへ渡さないよう、markdown のプレーンテキストだけにする。
+    /// 選択範囲のコピー・切り取り・ドラッグで書き出す形式。
     override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
-        [.string]
+        [.rtf, .string]
     }
 
-    /// 選択範囲の markdown を pboard へ書き込む。標準の実装は、書き出す形式を上のプレーンテキストだけにすると
-    /// 何も書き込まない (macOS 26.6 で実測) ため、ここで書き込む。
+    /// 選択範囲を markdown とリッチテキストの2表現で pboard へ書き込む。標準の実装は、記法を隠すための装飾
+    /// (透明な文字など) をリッチテキストとして渡すため使わない。
     override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
         let selectedMarkdown =
             selectedRanges
@@ -1054,12 +1090,37 @@ final class EditorNSTextView: NSTextView {
         if selectedMarkdown.isEmpty {
             return false
         }
-        pboard.declareTypes([.string], owner: nil)
-        return pboard.setString(selectedMarkdown, forType: .string)
+        editorCopyToPasteboard(
+            markdown: selectedMarkdown,
+            blocks: selectedRanges.flatMap { editorSelectionBlocks(text: string as NSString, selectedRange: $0.rangeValue) },
+            pasteboard: pboard
+        )
+        return true
+    }
+
+    /// ドラッグで落とされた時などに読み取る形式。標準がリッチテキストを選ぶ時、プレーンテキスト (markdown) もあればそちらにする。
+    /// リッチテキストは記法を落とした表示用の文字列のため、本文の中で選択範囲を動かしただけで記法が消える。
+    /// 許される形式がリッチテキストだけの時も同じ。ファイルや URL など、リッチテキスト以外が選ばれる時は変えない。
+    override func preferredPasteboardType(
+        from availableTypes: [NSPasteboard.PasteboardType],
+        restrictedToTypesFrom allowedTypes: [NSPasteboard.PasteboardType]?
+    ) -> NSPasteboard.PasteboardType? {
+        let preferredType = super.preferredPasteboardType(from: availableTypes, restrictedToTypesFrom: allowedTypes)
+        // OS は古い名前の形式で問い合わせ・返答する (macOS 27 でドラッグを落として実測) ため、新旧の両方の名前で見る。
+        if [
+            .rtf, .rtfd, .html, .init("NeXT Rich Text Format v1.0 pasteboard type"), .init("NeXT RTFD pasteboard type"),
+            .init("Apple HTML pasteboard type"),
+        ].contains(preferredType) {
+            return super.preferredPasteboardType(
+                from: availableTypes,
+                restrictedToTypesFrom: [.string, .init("NSStringPboardType")]
+            ) ?? preferredType
+        }
+        return preferredType
     }
 
     override func paste(_ sender: Any?) {
-        // 「すべてコピー」はプレーンテキスト (markdown) とリッチテキストの2表現を書き込む。
+        // コピーと「すべてコピー」はプレーンテキスト (markdown) とリッチテキストの2表現を書き込む。
         // isRichText の NSTextView は RTF を選ぶが、RTF は記法を落とした表示用の文字列のため、
         // 貼り付けると markdown ソースとして再解釈できなくなる。貼り付けは常にプレーンを使う。
         pasteAsPlainText(sender)
