@@ -1,26 +1,40 @@
 import SwiftUI
 
-/// 見出しブロック。level 2 は 18/700、level 3 は 16/500。
+/// 見出しブロック。
 struct EditorHeadingBlock: View {
     let level: Int
     let text: String
 
     var body: some View {
         Text(text)
-            .font(EditorHeadingFont.font(for: level))
+            .font(EditorHeadingFont.font(level: level))
             .foregroundStyle(Color.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// 見出しレベルからフォントを決める。
+/// 見出しレベルごとの書体。表示・編集・コピーの見出しは、どれもここの大きさと太さから書体を作る。
 enum EditorHeadingFont {
-    static func font(for level: Int) -> Font {
+    /// 見出しの文字の大きさ。設定「文字の大きさ」には連動しない。
+    static func size(level: Int) -> CGFloat {
         switch level {
-        case ...1: return .ink(22, .bold)
-        case 2: return .ink(18, .bold)
-        default: return .ink(16, .medium)
+        case ...1: return 22
+        case 2: return 18
+        default: return 16
         }
+    }
+
+    /// 見出しの文字の太さ。
+    static func weight(level: Int) -> InkFontWeight {
+        switch level {
+        case ...2: return .bold
+        default: return .medium
+        }
+    }
+
+    /// SwiftUI の表示に使う見出しの書体。
+    static func font(level: Int) -> Font {
+        .ink(size(level: level), weight(level: level))
     }
 }
 

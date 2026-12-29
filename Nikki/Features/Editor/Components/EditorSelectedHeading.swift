@@ -7,7 +7,7 @@ struct EditorSelectedHeading: View {
 
     var body: some View {
         Text(text)
-            .font(EditorHeadingFont.font(for: level))
+            .font(EditorHeadingFont.font(level: level))
             .foregroundStyle(Color.ink)
             .padding(.vertical, 2)
             .background(Color.inkSelectionHighlight)
