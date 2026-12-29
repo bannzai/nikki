@@ -32,16 +32,17 @@ struct EditorBlockCopyTests {
         )
     }
 
-    @Test("見出しは記法の # を出さず、見出しの大きさ・太さになる")
-    func headingKeepsStyleWithoutSyntax() {
-        let attributed = editorCopyAttributedString(blocks: Block.blocks(fromMarkdown: "## 買ったもの"))
+    @Test(
+        "見出しは記法の # を出さず、レベルごとの大きさ・太さのシステムフォントになる",
+        arguments: [("# 買ったもの", 22, true), ("## 買ったもの", 18, true), ("### 買ったもの", 16, false)]
+    )
+    func headingKeepsStyleWithoutSyntax(markdown: String, size: CGFloat, isBold: Bool) {
+        let attributed = editorCopyAttributedString(blocks: Block.blocks(fromMarkdown: markdown))
         #expect(attributed.string == "買ったもの")
-        #if canImport(UIKit)
-        let font = attributed.attribute(.font, at: 0, effectiveRange: nil) as? UIFont
-        #else
-        let font = attributed.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
-        #endif
-        #expect(font?.pointSize == 18)
+        #expect(
+            attributed.attribute(.font, at: 0, effectiveRange: nil) as? EditorTextFont
+                == .systemFont(ofSize: size, weight: isBold ? .bold : .medium)
+        )
     }
 
     @Test("チェックリストは記法を出さず、チェックボックスの記号と完了の打ち消し線になる")

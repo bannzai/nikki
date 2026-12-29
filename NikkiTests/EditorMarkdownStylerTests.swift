@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import Testing
 
 @testable import Nikki
@@ -70,6 +70,22 @@ struct EditorMarkdownStylerTests {
         // 行全体は見出しの書体 (level 2 は 18pt)。
         let lineFont = try #require(attributes.lineAttributes[.font] as? EditorTextFont)
         #expect(lineFont.pointSize == 18)
+    }
+
+    @Test(
+        "見出しは、編集中の行と SwiftUI の表示のどちらでも、レベルごとの大きさ・太さになる",
+        arguments: [("# 今日", 1, 22, InkFontWeight.bold), ("## 今日", 2, 18, .bold), ("### 今日", 3, 16, .medium)]
+    )
+    func headingFontFollowsLevel(lineText: String, level: Int, size: CGFloat, weight: InkFontWeight) {
+        #expect(
+            editorLineAttributes(
+                lineText: lineText,
+                lineRange: NSRange(location: 0, length: (lineText as NSString).length),
+                bodyFontSize: 15,
+                revealsSyntax: true
+            ).lineAttributes[.font] as? EditorTextFont == editorFont(weight: weight, size: size)
+        )
+        #expect(EditorHeadingFont.font(for: level) == .ink(size, weight))
     }
 
     @Test("カーソルのある見出し行は記法をグレーで生のまま見せる")
