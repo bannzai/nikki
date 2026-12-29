@@ -1028,13 +1028,52 @@ struct EditorTextViewTests {
         window.isReleasedWhenClosed = false
         window.contentView?.addSubview(textView)
         let pasteboard = NSPasteboard.withUniqueName()
-        editorCopyToPasteboard(markdown: "- [ ] 麦茶", pasteboard: pasteboard)
+        editorCopyDraftToPasteboard(draftMarkdown: "- [ ] 麦茶", pasteboard: pasteboard)
         let draggingInfo = StubDraggingInfo(draggingPasteboard: pasteboard, draggingDestinationWindow: window)
         _ = textView.draggingEntered(draggingInfo)
         _ = textView.draggingUpdated(draggingInfo)
         #expect(textView.prepareForDragOperation(draggingInfo))
         #expect(textView.performDragOperation(draggingInfo))
         #expect(textView.string == "- [ ] 麦茶")
+        pasteboard.releaseGlobally()
+    }
+
+    @Test("HTML とテキストを持つ内容はテキストで読み、リッチテキストだけの内容はそのまま読む")
+    func richContentIsReadAsTextOnlyWhenTextExists() {
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.isRichText = true
+        let pasteboard = NSPasteboard.withUniqueName()
+        pasteboard.clearContents()
+        pasteboard.setString("<h1>朝</h1>", forType: .html)
+        pasteboard.setString("# 朝", forType: .string)
+        #expect(textView.readSelection(from: pasteboard))
+        #expect(textView.string == "# 朝")
+
+        textView.string = ""
+        pasteboard.clearContents()
+        pasteboard.setData(Data("{\\rtf1 abc}".utf8), forType: .rtf)
+        #expect(textView.readSelection(from: pasteboard))
+        #expect(textView.string == "abc")
+        pasteboard.releaseGlobally()
+    }
+
+    @Test("ファイルとテキストを持つ内容では、標準が選ぶ形式を変えない")
+    func fileContentKeepsStandardType() {
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.isRichText = true
+        let standardTextView = NSTextView(usingTextLayoutManager: true)
+        standardTextView.isRichText = true
+        let pasteboard = NSPasteboard.withUniqueName()
+        pasteboard.clearContents()
+        pasteboard.writeObjects([URL(fileURLWithPath: "/tmp/a.txt") as NSURL])
+        pasteboard.setString("a.txt", forType: .string)
+        #expect(
+            textView.preferredPasteboardType(from: pasteboard.types ?? [], restrictedToTypesFrom: textView.acceptableDragTypes)
+                == standardTextView.preferredPasteboardType(
+                    from: pasteboard.types ?? [],
+                    restrictedToTypesFrom: standardTextView.acceptableDragTypes
+                )
+        )
         pasteboard.releaseGlobally()
     }
 

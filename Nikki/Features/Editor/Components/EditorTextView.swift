@@ -513,11 +513,16 @@ final class EditorUITextView: UITextView {
         (text as NSString).substring(with: selectedRange)
     }
 
+    /// 選択範囲を、リッチテキストにするためのブロックに分けたもの。
+    private var selectedBlocks: [Block] {
+        editorSelectionBlocks(text: text as NSString, selectedRange: selectedRange)
+    }
+
     /// 選択範囲を markdown とリッチテキストの2表現でコピーする。標準のコピーは、記法を隠すための装飾 (透明な文字など) を
     /// リッチテキストとして渡すため使わない。
     override func copy(_ sender: Any?) {
         if !selectedMarkdown.isEmpty {
-            editorCopyToPasteboard(markdown: selectedMarkdown, pasteboard: copyPasteboard ?? .general)
+            editorCopyToPasteboard(markdown: selectedMarkdown, blocks: selectedBlocks, pasteboard: copyPasteboard ?? .general)
         }
     }
 
@@ -525,9 +530,10 @@ final class EditorUITextView: UITextView {
     /// 標準が書き込んだ内容を後から置き換える。
     override func cut(_ sender: Any?) {
         let cutMarkdown = selectedMarkdown
+        let cutBlocks = selectedBlocks
         super.cut(sender)
         if !cutMarkdown.isEmpty {
-            editorCopyToPasteboard(markdown: cutMarkdown, pasteboard: copyPasteboard ?? .general)
+            editorCopyToPasteboard(markdown: cutMarkdown, blocks: cutBlocks, pasteboard: copyPasteboard ?? .general)
         }
     }
 
@@ -1080,22 +1086,27 @@ final class EditorNSTextView: NSTextView {
         if selectedMarkdown.isEmpty {
             return false
         }
-        editorCopyToPasteboard(markdown: selectedMarkdown, pasteboard: pboard)
+        editorCopyToPasteboard(
+            markdown: selectedMarkdown,
+            blocks: selectedRanges.flatMap { editorSelectionBlocks(text: string as NSString, selectedRange: $0.rangeValue) },
+            pasteboard: pboard
+        )
         return true
     }
 
     /// ドラッグで落とされた時などに読み取る形式。標準がリッチテキストを選ぶ時、プレーンテキスト (markdown) もあればそちらにする。
     /// リッチテキストは記法を落とした表示用の文字列のため、本文の中で選択範囲を動かしただけで記法が消える。
-    /// ファイルや URL など、リッチテキスト以外が選ばれる時は変えない。
+    /// 許される形式がリッチテキストだけの時も同じ。ファイルや URL など、リッチテキスト以外が選ばれる時は変えない。
     override func preferredPasteboardType(
         from availableTypes: [NSPasteboard.PasteboardType],
         restrictedToTypesFrom allowedTypes: [NSPasteboard.PasteboardType]?
     ) -> NSPasteboard.PasteboardType? {
         let preferredType = super.preferredPasteboardType(from: availableTypes, restrictedToTypesFrom: allowedTypes)
         // OS は古い名前の形式で問い合わせ・返答する (macOS 27 でドラッグを落として実測) ため、新旧の両方の名前で見る。
-        if [.rtf, .rtfd, .html, .init("NeXT Rich Text Format v1.0 pasteboard type"), .init("NeXT RTFD pasteboard type")]
-            .contains(preferredType)
-        {
+        if [
+            .rtf, .rtfd, .html, .init("NeXT Rich Text Format v1.0 pasteboard type"), .init("NeXT RTFD pasteboard type"),
+            .init("Apple HTML pasteboard type"),
+        ].contains(preferredType) {
             return super.preferredPasteboardType(
                 from: availableTypes,
                 restrictedToTypesFrom: [.string, .init("NSStringPboardType")]

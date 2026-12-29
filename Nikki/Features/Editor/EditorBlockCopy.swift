@@ -21,15 +21,35 @@ typealias EditorCopyPasteboard = NSPasteboard
 
 /// 編集中の本文全体をペーストボードへ書き込む。日記へ保存する時と同じく、書き終えていない空のブロックは含めない。
 func editorCopyDraftToPasteboard(draftMarkdown: String, pasteboard: EditorCopyPasteboard) {
-    editorCopyToPasteboard(markdown: editorBodyMarkdown(draftMarkdown: draftMarkdown), pasteboard: pasteboard)
+    let markdown = editorBodyMarkdown(draftMarkdown: draftMarkdown)
+    editorCopyToPasteboard(markdown: markdown, blocks: Block.blocks(fromMarkdown: markdown), pasteboard: pasteboard)
+}
+
+/// 本文の選択範囲を、リッチテキストにするためのブロックに分ける。行の途中から選んだ最初の行は、選んだ文字が
+/// 「# 」などで始まっても元の本文では記法でないため、文字を落とさないよう段落として扱う。
+func editorSelectionBlocks(text: NSString, selectedRange: NSRange) -> [Block] {
+    let firstLineRange = text.lineRange(for: NSRange(location: selectedRange.location, length: 0))
+    if firstLineRange.location == selectedRange.location {
+        return Block.blocks(fromMarkdown: text.substring(with: selectedRange))
+    }
+    let restLocation = min(NSMaxRange(firstLineRange), NSMaxRange(selectedRange))
+    let firstLineText = text.substring(
+        with: NSRange(location: selectedRange.location, length: restLocation - selectedRange.location)
+    ).trimmingCharacters(in: .newlines)
+    return (firstLineText.allSatisfy(\.isWhitespace) ? [] : [.paragraph(text: firstLineText)])
+        + Block.blocks(
+            fromMarkdown: text.substring(
+                with: NSRange(location: restLocation, length: NSMaxRange(selectedRange) - restLocation)
+            )
+        )
 }
 
 /// markdown を、そのままのプレーンテキストとリッチテキストの2表現でペーストボードへ書き込む。
 /// markdown を扱えるペースト先には「## 」「- [ ] 」の記法付きテキストとして、リッチテキストを
 /// 扱えるペースト先には見出しサイズ・チェックボックスが反映された形で貼れるようにする(issue #100)。
-/// 空白や改行だけの時は、書式つきの中身が空になり何も貼れなくなるため、プレーンテキストだけにする。
-func editorCopyToPasteboard(markdown: String, pasteboard: EditorCopyPasteboard) {
-    let attributed = editorCopyAttributedString(blocks: Block.blocks(fromMarkdown: markdown))
+/// blocks は markdown をリッチテキストにするためのブロック。空白や改行だけの時は、書式つきの中身が空になり何も貼れなくなるため、プレーンテキストだけにする。
+func editorCopyToPasteboard(markdown: String, blocks: [Block], pasteboard: EditorCopyPasteboard) {
+    let attributed = editorCopyAttributedString(blocks: blocks)
     let rtfData = try? attributed.data(
         from: NSRange(location: 0, length: attributed.length),
         documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]

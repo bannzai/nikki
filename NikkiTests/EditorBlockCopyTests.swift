@@ -12,6 +12,26 @@ import AppKit
 /// コピーのリッチテキスト表現(editorCopyAttributedString)のテスト。
 /// プレーンテキスト表現は Block.markdown(blocks:) そのもののため、BlockMarkdownTests が受け持つ。
 struct EditorBlockCopyTests {
+    @Test(
+        "行の途中から選んだ時は、選んだ文字が記法の形でも落とさない。行頭から選んだ行は書式を付ける",
+        arguments: [
+            ("タグ # 日記", 3, 4, "# 日記"),
+            ("朝 - [ ] 麦茶\n# 昼", 2, 12, "- [ ] 麦茶\n昼"),
+            ("朝\n# 昼", 1, 4, "昼"),
+            ("# 朝", 0, 3, "朝"),
+        ]
+    )
+    func selectionFromMiddleOfLineKeepsCharacters(text: String, location: Int, length: Int, expected: String) {
+        #expect(
+            editorCopyAttributedString(
+                blocks: editorSelectionBlocks(
+                    text: text as NSString,
+                    selectedRange: NSRange(location: location, length: length)
+                )
+            ).string == expected
+        )
+    }
+
     @Test("見出しは記法の # を出さず、見出しの大きさ・太さになる")
     func headingKeepsStyleWithoutSyntax() {
         let attributed = editorCopyAttributedString(blocks: Block.blocks(fromMarkdown: "## 買ったもの"))
