@@ -68,6 +68,7 @@ private func editorDrawCheckbox(context: CGContext?, bounds: CGRect, done: Bool)
 #if canImport(UIKit)
 
 extension EditorTextView: UIViewRepresentable {
+    /// 本文を入れて装飾したテキストビューを作り、通知とショートカットを Coordinator につなぐ。
     func makeUIView(context: Context) -> UITextView {
         // TextKit 2 スタックで生成する。layoutManager (TextKit 1) には触れず、
         // 位置計算は textLayoutManager で行う (TextKit 1 への内部フォールバックを防ぐ)。
@@ -111,6 +112,7 @@ extension EditorTextView: UIViewRepresentable {
         return textView
     }
 
+    /// 設定・自動ロック・外から変わった本文を、テキストビューに反映する。
     func updateUIView(_ textView: UITextView, context: Context) {
         context.coordinator.parent = self
         // 自動ロック中 (RootPage が .disabled を適用し isEnabled が false) は編集とタップを止め、
@@ -138,6 +140,7 @@ extension EditorTextView: UIViewRepresentable {
         }
     }
 
+    /// テキストビューの変化を本文へ書き戻す Coordinator を作る。
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
     }
@@ -165,7 +168,7 @@ extension EditorTextView: UIViewRepresentable {
         /// カードの地に使う紙の色。初期値は、テキストビューを作る時に環境の値で置き換わるまでの仮の色。
         var paperColor: Color = .inkPaper
 
-        // parent (representable の値) を後から差し替えるため memberwise ではなくカスタム init にする。
+        /// 最初の representable の値を受け取る。クラスには memberwise initializer が無いため書く。
         init(parent: EditorTextView) {
             self.parent = parent
         }
@@ -420,6 +423,7 @@ extension EditorTextView: UIViewRepresentable {
 
         // MARK: UITextViewDelegate
 
+        /// 文字の置き換えをそのまま許すかを返す。CR を含む文字は、LF にそろえて自分で入れて false を返す。
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText replacement: String) -> Bool {
             // Windows 由来のクリップボード等の CRLF・CR は、markdown のソースを LF で保つため貼り付け時に揃える。
             if replacement.contains("\r") {
@@ -438,6 +442,7 @@ extension EditorTextView: UIViewRepresentable {
             return true
         }
 
+        /// 編集した本文を Binding へ書き戻し、変わった行の装飾を引き直す。
         func textViewDidChange(_ textView: UITextView) {
             parent.text = textView.text
             // 編集で文字が入った範囲に加えてキャレット行も引き直す。行の途中の Return では
@@ -447,6 +452,7 @@ extension EditorTextView: UIViewRepresentable {
             editedRange = nil
         }
 
+        /// キャレットが別の行へ移った時に、記法を見せる行を切り替える。
         func textViewDidChangeSelection(_ textView: UITextView) {
             let lineRange = (textView.text as NSString).lineRange(for: clampedSelectedRange())
             if lineRange != revealedLineRange {
@@ -455,6 +461,7 @@ extension EditorTextView: UIViewRepresentable {
             }
         }
 
+        /// 標準の編集メニューに「すべてコピー」を足して返す。
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
             // 「すべてコピー」を編集メニューの末尾に置く (issue #100)。
             UIMenu(
@@ -544,6 +551,7 @@ final class EditorUITextView: UITextView {
         onChecklistToggle?()
     }
 
+    /// window に付いたことを onWindowAttach で知らせる。
     override func didMoveToWindow() {
         super.didMoveToWindow()
         // 付いた直後に first responder にしてもキーボードが上がらないため、次の runloop で知らせる。
@@ -554,6 +562,7 @@ final class EditorUITextView: UITextView {
         }
     }
 
+    /// 配置を onLayout で、大きさの変化を onLayoutSizeChange で知らせる。
     override func layoutSubviews() {
         super.layoutSubviews()
         onLayout?()
@@ -586,7 +595,7 @@ final class EditorCheckboxOverlayView: UIView {
         }
     }
 
-    // タップの受け付け・透明背景・アクセシビリティの設定が必要なためカスタム init にする。
+    /// タップの受け付け・透明背景・アクセシビリティの設定が必要なため上書きする。
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
@@ -597,20 +606,23 @@ final class EditorCheckboxOverlayView: UIView {
         accessibilityTraits = [.toggleButton]
     }
 
-    // UIView のサブクラスに要求される。Storyboard からは使わない。
+    /// UIView のサブクラスに要求される。Storyboard からは使わない。
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// タップで onToggle を呼ぶ。
     @objc private func handleTap() {
         onToggle?()
     }
 
+    /// VoiceOver の操作でも、タップと同じく onToggle を呼ぶ。
     override func accessibilityActivate() -> Bool {
         onToggle?()
         return true
     }
 
+    /// done の状態のチェックボックスを、自身の大きさに合わせて描く。
     override func draw(_ rect: CGRect) {
         editorDrawCheckbox(context: UIGraphicsGetCurrentContext(), bounds: bounds, done: done)
     }
@@ -619,6 +631,7 @@ final class EditorCheckboxOverlayView: UIView {
 #else
 
 extension EditorTextView: NSViewRepresentable {
+    /// 本文を入れて装飾したテキストビューをスクロールビューに載せて作り、通知とショートカットを Coordinator につなぐ。
     func makeNSView(context: Context) -> NSScrollView {
         // TextKit 2 スタックで生成する。位置計算は textLayoutManager で行い、
         // layoutManager (TextKit 1) には触れない (TextKit 1 への内部フォールバックを防ぐ)。
@@ -667,6 +680,7 @@ extension EditorTextView: NSViewRepresentable {
         return scrollView
     }
 
+    /// 設定・自動ロック・外から変わった本文を、テキストビューに反映する。
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let textView = scrollView.documentView as? NSTextView else {
@@ -697,6 +711,7 @@ extension EditorTextView: NSViewRepresentable {
         }
     }
 
+    /// テキストビューの変化を本文へ書き戻す Coordinator を作る。
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
     }
@@ -723,7 +738,7 @@ extension EditorTextView: NSViewRepresentable {
         /// カードの地に使う紙の色。初期値は、テキストビューを作る時に環境の値で置き換わるまでの仮の色。
         var paperColor: Color = .inkPaper
 
-        // parent (representable の値) を後から差し替えるため memberwise ではなくカスタム init にする。
+        /// 最初の representable の値を受け取る。クラスには memberwise initializer が無いため書く。
         init(parent: EditorTextView) {
             self.parent = parent
             super.init()
@@ -952,6 +967,7 @@ extension EditorTextView: NSViewRepresentable {
             undoManager
         }
 
+        /// 文字の置き換えをそのまま許すかを返す。CR を含む文字は、LF にそろえて自分で入れて false を返す。
         func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
             // Windows 由来のクリップボード等の CRLF・CR は、markdown のソースを LF で保つため貼り付け時に揃える。
             if let replacementString, replacementString.contains("\r") {
@@ -966,6 +982,7 @@ extension EditorTextView: NSViewRepresentable {
             return true
         }
 
+        /// 編集した本文を Binding へ書き戻し、変わった行の装飾を引き直す。
         func textDidChange(_ notification: Notification) {
             guard let textView else {
                 return
@@ -978,6 +995,7 @@ extension EditorTextView: NSViewRepresentable {
             editedRange = nil
         }
 
+        /// キャレットが別の行へ移った時に、記法を見せる行を切り替える。
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let textView else {
                 return
@@ -1027,6 +1045,7 @@ final class EditorNSTextView: NSTextView {
         return super.performKeyEquivalent(with: event)
     }
 
+    /// 大きさの変化を onLayoutSizeChange で知らせる。
     override func layout() {
         super.layout()
         if frame.size != layoutedSize {
@@ -1048,6 +1067,7 @@ final class EditorNSTextView: NSTextView {
         delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: self))
     }
 
+    /// window から外れる前に、変換中の文字を確定させる。
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         // テンプレート一覧を開くと window から外れる。変換中の文字を残したまま外れると、変換中は本文を
         // 差し替えない決まりのため、選んだテンプレートの本文が入らない。外れる前に変換を確定させる。
@@ -1058,6 +1078,7 @@ final class EditorNSTextView: NSTextView {
         super.viewWillMove(toWindow: newWindow)
     }
 
+    /// window に付いたことを onWindowAttach で知らせる。
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         // 付いた直後は幅が確定しておらず first responder にもできないため、次の runloop で知らせる。
@@ -1119,6 +1140,7 @@ final class EditorNSTextView: NSTextView {
         return preferredType
     }
 
+    /// リッチテキストがあっても、プレーンテキスト (markdown) を貼り付ける。
     override func paste(_ sender: Any?) {
         // コピーと「すべてコピー」はプレーンテキスト (markdown) とリッチテキストの2表現を書き込む。
         // isRichText の NSTextView は RTF を選ぶが、RTF は記法を落とした表示用の文字列のため、
@@ -1126,6 +1148,7 @@ final class EditorNSTextView: NSTextView {
         pasteAsPlainText(sender)
     }
 
+    /// 標準の右クリックメニューに「すべてコピー」を足して返す。
     override func menu(for event: NSEvent) -> NSMenu? {
         // 「すべてコピー」を OS のテキスト編集メニューの末尾に足す (issue #100)。
         let menu = super.menu(for: event)
@@ -1153,35 +1176,42 @@ final class EditorCheckboxOverlayView: NSView {
     /// 項目の本文。VoiceOver がどの項目のチェックボックスかを読み上げられるようにする。
     var itemText: String = ""
 
-    // テキストビュー (flipped) と同じ座標系で frame を扱うため上下反転にする。
+    /// テキストビュー (flipped) と同じ座標系で frame を扱うため上下反転にする。
     override var isFlipped: Bool {
         true
     }
 
+    /// done の状態のチェックボックスを、自身の大きさに合わせて描く。
     override func draw(_ dirtyRect: NSRect) {
         editorDrawCheckbox(context: NSGraphicsContext.current?.cgContext, bounds: bounds, done: done)
     }
 
+    /// クリックで onToggle を呼ぶ。
     override func mouseDown(with event: NSEvent) {
         onToggle?()
     }
 
+    /// VoiceOver の読み上げの対象にする。
     override func isAccessibilityElement() -> Bool {
         true
     }
 
+    /// VoiceOver にチェックボックスとして伝える。
     override func accessibilityRole() -> NSAccessibility.Role? {
         .checkBox
     }
 
+    /// VoiceOver が読み上げる項目名。
     override func accessibilityLabel() -> String? {
         itemText
     }
 
+    /// VoiceOver に伝えるオン/オフ。完了を 1、未完了を 0 で表す。
     override func accessibilityValue() -> Any? {
         done ? 1 : 0
     }
 
+    /// VoiceOver の操作でも、クリックと同じく onToggle を呼ぶ。
     override func accessibilityPerformPress() -> Bool {
         onToggle?()
         return true

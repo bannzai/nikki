@@ -61,13 +61,14 @@ struct EditorTextViewTests {
             /// 書き戻された本文。
             var markdown: String
 
-            // クラスには memberwise initializer が無いため書く。
+            /// 最初の本文を受け取る。クラスには memberwise initializer が無いため書く。
             init(markdown: String) {
                 self.markdown = markdown
             }
         }
 
-        // テキストビューと Coordinator を互いに結ぶ処理が要るため、memberwise ではなくカスタム init にする。
+        /// markdown を入れ、caretLocation にキャレットを置いた状態で作る。
+        /// テキストビューと Coordinator を互いに結ぶ処理が要るため、memberwise ではなくカスタム init にする。
         init(markdown: String, caretLocation: Int) {
             let source = Source(markdown: markdown)
             self.source = source
@@ -156,6 +157,7 @@ struct EditorTextViewTests {
     private func expectCheckboxesOnVisibleLines(editing: Editing) {
         let textView = editing.textView
         let visibleIndices = editing.coordinator.boxes.indices.filter { index in
+            // 上下の端で一部だけ見えている行を除くため、本文 (15pt) の 1 行の高さ約 22pt (書体の値で実測) より少し広く狭める。
             textView.position(from: textView.beginningOfDocument, offset: editing.coordinator.boxes[index].syntaxRange.location)
                 .map { textView.bounds.insetBy(dx: 0, dy: 24).contains(textView.caretRect(for: $0)) } == true
         }
@@ -163,6 +165,7 @@ struct EditorTextViewTests {
         for index in visibleIndices {
             let view = editing.coordinator.checkboxViews[index]
             #expect(!view.isHidden, "項目 \(index) のチェックボックスが出ること")
+            // 端数のずれでは落とさず、隣の行 (約 22pt 先) に付いた時は必ず落ちる幅にする。
             #expect(
                 textView.position(from: textView.beginningOfDocument, offset: editing.coordinator.boxes[index].syntaxRange.location)
                     .map { abs(textView.caretRect(for: $0).midY - view.frame.midY) < 4 } == true,
@@ -193,6 +196,7 @@ struct EditorTextViewTests {
         editing.textView.layoutIfNeeded()
         while editing.textView.contentOffset.y > 0 {
             expectCheckboxesOnVisibleLines(editing: editing)
+            // 直前に見えていた行が残らず、毎回まだ見せていない行を確かめるよう、画面の高さ (600) より大きく動かす。
             editing.textView.contentOffset.y = max(0, editing.textView.contentOffset.y - 900)
             editing.textView.layoutIfNeeded()
         }
