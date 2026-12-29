@@ -85,6 +85,9 @@ extension EditorTextView: UIViewRepresentable {
         // 記法や HTML の引用符・ハイフンが自動置換 (スマート引用符・スマートダッシュ) で壊れないようにする。
         textView.smartQuotesType = .no
         textView.smartDashesType = .no
+        // 単語の切り取り・貼り付けの時に前後の空白を足し引きする機能。「## 夕方から」の「夕方」を切り取ると「## 」の空白まで
+        // 消えて見出しでなくなるため止める。
+        textView.smartInsertDeleteType = .no
         textView.text = text
         textView.onLayout = { [weak coordinator = context.coordinator] in
             coordinator?.placeOverlays()
@@ -513,16 +516,15 @@ final class EditorUITextView: UITextView {
         (text as NSString).substring(with: selectedRange)
     }
 
-    /// 選択範囲を、リッチテキストにするためのブロックに分けたもの。
-    private var selectedBlocks: [Block] {
-        editorSelectionBlocks(text: text as NSString, selectedRange: selectedRange)
-    }
-
     /// 選択範囲を markdown とリッチテキストの2表現でコピーする。標準のコピーは、記法を隠すための装飾 (透明な文字など) を
     /// リッチテキストとして渡すため使わない。
     override func copy(_ sender: Any?) {
         if !selectedMarkdown.isEmpty {
-            editorCopyToPasteboard(markdown: selectedMarkdown, blocks: selectedBlocks, pasteboard: copyPasteboard ?? .general)
+            editorCopyToPasteboard(
+                markdown: selectedMarkdown,
+                blocks: editorSelectionBlocks(text: text as NSString, selectedRange: selectedRange),
+                pasteboard: copyPasteboard ?? .general
+            )
         }
     }
 
@@ -530,7 +532,7 @@ final class EditorUITextView: UITextView {
     /// 標準が書き込んだ内容を後から置き換える。
     override func cut(_ sender: Any?) {
         let cutMarkdown = selectedMarkdown
-        let cutBlocks = selectedBlocks
+        let cutBlocks = editorSelectionBlocks(text: text as NSString, selectedRange: selectedRange)
         super.cut(sender)
         if !cutMarkdown.isEmpty {
             editorCopyToPasteboard(markdown: cutMarkdown, blocks: cutBlocks, pasteboard: copyPasteboard ?? .general)
@@ -631,6 +633,8 @@ extension EditorTextView: NSViewRepresentable {
         // 「- [ ]」等の記法が自動置換 (スマート引用符・スマートダッシュ) で壊れないようにする。
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
+        // 単語の削除・貼り付けの時に前後の空白を足し引きする機能。「## 」「- [ ] 」の空白まで消えて記法が壊れるため止める。
+        textView.smartInsertDeleteEnabled = false
         textView.textContainerInset = editorTextInset
         textView.textContainer?.lineFragmentPadding = 0
         textView.isVerticallyResizable = true

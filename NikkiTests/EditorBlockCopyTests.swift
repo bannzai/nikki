@@ -10,7 +10,7 @@ import AppKit
 #endif
 
 /// コピーのリッチテキスト表現(editorCopyAttributedString)のテスト。
-/// プレーンテキスト表現は Block.markdown(blocks:) そのもののため、BlockMarkdownTests が受け持つ。
+/// プレーンテキスト表現は渡した markdown そのもののため、書き込む側の EditorTextViewTests が受け持つ。
 struct EditorBlockCopyTests {
     @Test(
         "行の途中から選んだ時は、選んだ文字が記法の形でも落とさない。行頭から選んだ行は書式を付ける",

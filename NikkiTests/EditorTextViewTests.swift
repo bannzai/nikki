@@ -542,6 +542,46 @@ struct EditorTextViewTests {
         UIPasteboard.remove(withName: pasteboard.name)
     }
 
+    @Test("行の途中から選んだコピーと切り取りは、書式つきの方でも記号を落とさない")
+    func selectionFromMiddleOfLineKeepsSymbols() throws {
+        let editing = Editing(markdown: "タグ # 日記", caretLocation: 0)
+        let pasteboard = UIPasteboard.withUniqueName()
+        editing.textView.copyPasteboard = pasteboard
+        for write in [editing.textView.copy(_:), editing.textView.cut(_:)] {
+            pasteboard.items = []
+            editing.textView.selectedRange = NSRange(location: 3, length: 4)
+            write(nil)
+            #expect(
+                try NSAttributedString(
+                    data: #require(pasteboard.data(forPasteboardType: "public.rtf")),
+                    options: [.documentType: NSAttributedString.DocumentType.rtf],
+                    documentAttributes: nil
+                ).string == "# 日記"
+            )
+        }
+        UIPasteboard.remove(withName: pasteboard.name)
+    }
+
+    @Test("見出しの単語を切り取っても、記法の空白は消えない")
+    func cuttingWordKeepsSyntaxSpace() throws {
+        let source = Editing.Source(markdown: "## 夕方から")
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
+        window.rootViewController = UIHostingController(
+            rootView: EditorTextView(text: Binding(get: { source.markdown }, set: { source.markdown = $0 }), bodyFontSize: 15)
+        )
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let textView = try #require(editorTextView(rootView: window))
+        let pasteboard = UIPasteboard.withUniqueName()
+        textView.copyPasteboard = pasteboard
+        #expect(textView.smartInsertDeleteType == .no)
+        textView.selectedRange = NSRange(location: 3, length: 2)
+        textView.cut(nil)
+        #expect(source.markdown == "## から")
+        UIPasteboard.remove(withName: pasteboard.name)
+        window.isHidden = true
+    }
+
     @Test("空白や改行だけを選んだコピーは、書式つきの中身が空になるため、テキストだけを書き込む")
     func blankSelectionCopyWritesTextOnly() {
         let editing = Editing(markdown: "朝\n\n昼", caretLocation: 0)
@@ -570,7 +610,9 @@ struct EditorTextViewTests {
         let pasteboard = UIPasteboard.withUniqueName()
         editing.textView.copyPasteboard = pasteboard
         editing.textView.copy(nil)
+        editing.textView.cut(nil)
         #expect(pasteboard.items.isEmpty)
+        #expect(editing.source.markdown == "# 朝\n- [ ] 麦茶\n夜")
         editing.textView.selectedRange = NSRange(location: 0, length: 3)
         editing.textView.copy(nil)
         #expect(pasteboard.string == "# 朝")
@@ -706,6 +748,10 @@ struct EditorTextViewTests {
         window.contentView = hostingView
         hostingView.layoutSubtreeIfNeeded()
         let textView = try #require(editorTextView(rootView: hostingView))
+        // 単語を消す時に、記法の空白まで消える範囲へ広げない。
+        #expect(
+            textView.smartDeleteRange(forProposedRange: NSRange(location: 6, length: 2)) == NSRange(location: 6, length: 2)
+        )
         textView.setSelectedRange(NSRange(location: 8, length: 0))
         textView.insertNewline(nil)
         #expect(markdown == "- [ ] 麦茶\n- [ ] ")
@@ -1019,6 +1065,42 @@ struct EditorTextViewTests {
         pasteboard.releaseGlobally()
     }
 
+    @Test("離れた範囲を選んだコピーは、すべての範囲を書き出し、行の途中から選んだ記号も落とさない")
+    func multipleSelectionCopyWritesAllRanges() throws {
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.isRichText = true
+        textView.string = "# 朝\nタグ # 日記"
+        textView.setSelectedRanges(
+            [NSValue(range: NSRange(location: 0, length: 3)), NSValue(range: NSRange(location: 7, length: 4))],
+            affinity: .downstream,
+            stillSelecting: false
+        )
+        let pasteboard = NSPasteboard.withUniqueName()
+        #expect(textView.writeSelection(to: pasteboard, types: textView.writablePasteboardTypes))
+        #expect(pasteboard.string(forType: .string) == "# 朝\n# 日記")
+        #expect(
+            try NSAttributedString(
+                data: #require(pasteboard.data(forType: .rtf)),
+                options: [.documentType: NSAttributedString.DocumentType.rtf],
+                documentAttributes: nil
+            ).string == "朝\n# 日記"
+        )
+        pasteboard.releaseGlobally()
+    }
+
+    @Test("改行だけを選んだコピーは、書式つきの中身が空になるため、テキストだけを書き出す")
+    func blankSelectionCopyWritesTextOnly() {
+        let textView = EditorNSTextView(usingTextLayoutManager: true)
+        textView.isRichText = true
+        textView.string = "朝\n\n昼"
+        textView.setSelectedRange(NSRange(location: 1, length: 2))
+        let pasteboard = NSPasteboard.withUniqueName()
+        #expect(textView.writeSelection(to: pasteboard, types: textView.writablePasteboardTypes))
+        #expect(pasteboard.string(forType: .string) == "\n\n")
+        #expect(pasteboard.data(forType: .rtf) == nil)
+        pasteboard.releaseGlobally()
+    }
+
     @Test("両方の形式を持つ内容をドラッグで落としても、記法の付いたテキストが入る")
     func droppedContentKeepsMarkdown() {
         let textView = EditorNSTextView(usingTextLayoutManager: true)
@@ -1083,7 +1165,7 @@ struct EditorTextViewTests {
         let draggingPasteboard: NSPasteboard
         /// 落とす先のテキストビューがある window。
         let draggingDestinationWindow: NSWindow?
-        /// ドラッグ元が許す操作。
+        /// ドラッグ元が許す操作。テキストのドラッグ元が普通に許すものをすべて許し、操作の種類で断られないようにする。
         let draggingSourceOperationMask: NSDragOperation = [.copy, .move, .generic]
         /// 落とす位置 (window の座標)。
         let draggingLocation = NSPoint(x: 5, y: 290)
@@ -1101,9 +1183,10 @@ struct EditorTextViewTests {
         var draggingFormation = NSDraggingFormation.none
         /// 落とした先へ画像を動かすか。使わない。
         var animatesToDestination = false
-        /// 落とせる項目の数。
+        /// 落とせる項目の数。落とす内容は 1 つのため 1。
         var numberOfValidItemsForDrop = 1
 
+        /// 落とす内容と、落とす先の window を受け取る。
         init(draggingPasteboard: NSPasteboard, draggingDestinationWindow: NSWindow) {
             self.draggingPasteboard = draggingPasteboard
             self.draggingDestinationWindow = draggingDestinationWindow
