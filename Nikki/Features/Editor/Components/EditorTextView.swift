@@ -247,7 +247,7 @@ extension EditorTextView: UIViewRepresentable {
                 ).lineAttributes
         }
 
-        /// カードを、カーソルの無い img・details の行に合わせて作り直し、行の位置へ並べる。
+        /// カードを、editorHTMLCards が列挙する行に合わせて作り直し、行の位置へ並べる。
         /// 本文全体の配置は、先に呼ばれる updateCheckboxes が確定させている。
         func updateCards() {
             guard let textView else {
@@ -817,7 +817,7 @@ extension EditorTextView: NSViewRepresentable {
                 ).lineAttributes
         }
 
-        /// カードを、カーソルの無い img・details の行の位置へ並べ直す。
+        /// カードを、editorHTMLCards が列挙する行の位置へ並べ直す。
         func updateCards() {
             guard let textView, let textLayoutManager = textView.textLayoutManager else {
                 return

@@ -80,6 +80,17 @@ struct BlockEditingTests {
         #expect(blocks.firstDetailsSummary == "病院メモ")
     }
 
+    @Test(
+        "summary の閉じタグが大文字でも、> の前に空白があっても、要約を読める",
+        arguments: [
+            "<details><summary>病院メモ</SUMMARY></details>", "<details><summary>病院メモ</summary ></details>",
+            "<details title=\"<SUMMARY>\"><summary>病院メモ</summary></details>",
+        ]
+    )
+    func readsSummaryWithUppercaseOrSpacedClosingTag(markdown: String) {
+        #expect(Block.blocks(fromMarkdown: markdown).firstDetailsSummary == "病院メモ")
+    }
+
     @Test("summary 属性値内の > を要約本文として扱わない")
     func readsSummaryAfterQuotedGreaterThan() {
         let blocks = Block.blocks(fromMarkdown: "<details><summary title=\"a > b\">病院メモ</summary></details>")

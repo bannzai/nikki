@@ -262,19 +262,21 @@ nonisolated extension Block {
         )
     }
 
-    /// img・details の行の、タグの外 (img のタグか </details> より後ろ) に空白以外の文字があるか。
-    /// タグが閉じていない行では false を返す。
+    /// img・details の行の、タグの外 (img のタグか details の閉じタグより後ろ) に空白以外の文字があるか。
+    /// img のタグが閉じていない行と、details の開始タグも閉じタグも閉じていない行 (引用符の閉じ忘れなど) は、
+    /// どこまでがタグかを決められないため、あるものとして true を返す。
+    /// 開始タグが閉じていて閉じタグの無い details の行は、複数の行に分けて書く普通の形のため false を返す。
     static func hasTextOutsideTag(htmlLine: String) -> Bool {
         if hasTag(name: "img", line: htmlLine) {
             if let tagEnd = tagEnd(line: htmlLine, start: htmlLine.startIndex) {
                 return !htmlLine[tagEnd...].dropFirst().allSatisfy(\.isWhitespace)
             }
-            return false
+            return true
         }
-        if let closingTagRange = htmlLine.range(of: "</details>") {
+        if let closingTagRange = closingTagRange(name: "details", line: htmlLine, start: htmlLine.startIndex) {
             return !htmlLine[closingTagRange.upperBound...].allSatisfy(\.isWhitespace)
         }
-        return false
+        return tagEnd(line: htmlLine, start: htmlLine.startIndex) == nil
     }
 
     /// タグ名がちょうど name の開始タグで始まる行かどうか。<details-panel> や <img-card> のような
@@ -311,11 +313,17 @@ nonisolated extension Block {
         return nil
     }
 
-    /// <summary> 開始タグ (属性付きも許す) と </summary> に挟まれた要約。summary タグが無ければ nil。
+    /// start から探した、name の最初の閉じタグの範囲。無ければ nil。
+    private static func closingTagRange(name: String, line: String, start: String.Index) -> Range<String.Index>? {
+        // HTML の閉じタグは、タグ名の大文字と小文字を区別せず、> の前の空白を許す。
+        line.range(of: "</\(name)\\s*>", options: [.regularExpression, .caseInsensitive], range: start..<line.endIndex)
+    }
+
+    /// summary の開始タグ (属性付きも許す) と閉じタグに挟まれた要約。summary タグが無ければ nil。
     private static func detailsSummary(line: String) -> String? {
         guard let summaryStart = line.range(of: "<summary"),
             let summaryTagEnd = tagEnd(line: line, start: summaryStart.upperBound),
-            let summaryClose = line.range(of: "</summary>", range: summaryTagEnd..<line.endIndex)
+            let summaryClose = closingTagRange(name: "summary", line: line, start: summaryTagEnd)
         else {
             return nil
         }

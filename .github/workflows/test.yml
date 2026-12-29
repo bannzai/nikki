@@ -59,3 +59,36 @@ jobs:
         with:
           name: test-log
           path: tmp/test.log
+
+  # Nikki は同じコードで macOS のアプリもビルドするため、同じユニットテストを macOS でも実行する
+  unit-test-macos:
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: ユニットテスト (macOS)
+        # 署名と -skipPackagePluginValidation の扱いは unit-test と同じ。StoreKit テストは unit-test が実行を確かめるため除く
+        run: |
+          mkdir -p tmp
+          xcodebuild -project Nikki.xcodeproj -scheme Nikki \
+            -destination 'platform=macOS' \
+            -derivedDataPath tmp/DerivedData \
+            -skipPackagePluginValidation \
+            -only-testing:NikkiTests \
+            -skip-testing:NikkiTests/StoreKitConfigurationTests \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            test > tmp/test-macos.log 2>&1 || {
+              echo "テストに失敗。ログ末尾:" >&2
+              tail -n 200 tmp/test-macos.log >&2
+              exit 1
+            }
+          grep -E 'warning:|Test run with|\*\* TEST' tmp/test-macos.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-macos-log
+          path: tmp/test-macos.log
