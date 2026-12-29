@@ -44,6 +44,8 @@ func editorLineStyle(lineText: String) -> EditorLineStyle {
         )
     case .checklist(_, let items):
         return .checklistItem(
+            // パーサは項目の無いチェックリストを返さないため、false は使われない。使われても、終えていない項目を
+            // 打ち消し線の付いた完了の見た目にしない方に倒す。
             done: items.first?.done ?? false,
             syntaxRange: NSRange(location: 0, length: Block.uncheckedPrefix.utf16.count)
         )
@@ -57,22 +59,16 @@ func editorLineStyle(lineText: String) -> EditorLineStyle {
 /// Zen Kaku Gothic New をプラットフォームのフォント型で引く。フォントが読み込めない環境
 /// (単体テストのホストなど) ではシステムフォントに落とす。
 func editorFont(weight: InkFontWeight, size: CGFloat) -> EditorTextFont {
-    let fallbackWeight: EditorTextFont.Weight =
-        switch weight {
-        case .regular: .regular
-        case .medium: .medium
-        case .bold: .bold
-        }
-    return EditorTextFont(name: weight.postScriptName, size: size)
-        ?? .systemFont(ofSize: size, weight: fallbackWeight)
+    // 同梱の書体が無い時も、見出しと本文の太さの違いが残るよう、同じ太さのシステムフォントにする。
+    EditorTextFont(name: weight.postScriptName, size: size) ?? editorSystemFont(weight: weight, size: size)
 }
 
-/// 見出しレベルの書体。大きさ・太さは EditorHeadingFont (SwiftUI 側) と対応させる。
-func editorHeadingTextFont(level: Int) -> EditorTextFont {
-    switch level {
-    case ...1: return editorFont(weight: .bold, size: 22)
-    case 2: return editorFont(weight: .bold, size: 18)
-    default: return editorFont(weight: .medium, size: 16)
+/// weight と同じ太さのシステムフォント。
+func editorSystemFont(weight: InkFontWeight, size: CGFloat) -> EditorTextFont {
+    switch weight {
+    case .regular: .systemFont(ofSize: size, weight: .regular)
+    case .medium: .systemFont(ofSize: size, weight: .medium)
+    case .bold: .systemFont(ofSize: size, weight: .bold)
     }
 }
 
@@ -121,7 +117,7 @@ func editorLineAttributes(
     case .heading(let level, let syntaxRange):
         return EditorLineAttributes(
             lineAttributes: [
-                .font: editorHeadingTextFont(level: level),
+                .font: editorFont(weight: EditorHeadingFont.weight(level: level), size: EditorHeadingFont.size(level: level)),
                 .foregroundColor: inkColor,
                 .paragraphStyle: paragraphStyle,
             ],

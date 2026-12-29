@@ -71,7 +71,7 @@ func editorCopyToPasteboard(markdown: String, blocks: [Block], pasteboard: Edito
 }
 
 /// コピーしたブロックのリッチテキスト表現。markdown の記法は出さず、見出しはエディタと同じ
-/// 大きさ・太さ(EditorHeadingFont と対応)、チェックリストはチェックボックスの記号と
+/// 大きさ・太さ(EditorHeadingFont)、チェックリストはチェックボックスの記号と
 /// 完了の打ち消し線で構造を表す。ブロックの区切りは改行1つ(空行はペースト先で冗長なため)。
 /// 書体は同梱の Zen Kaku Gothic ではなくシステムフォントにする。同梱フォントはペースト先の
 /// アプリ・端末に存在せず、フォント指定が代替表示に落ちて見た目を運べないため。
@@ -86,13 +86,17 @@ func editorCopyAttributedString(blocks: [Block]) -> NSAttributedString {
         }
         switch block {
         case .heading(_, let level, let text):
-            let headingFont: EditorCopyFont =
-                switch level {
-                case ...1: .systemFont(ofSize: 22, weight: .bold)
-                case 2: .systemFont(ofSize: 18, weight: .bold)
-                default: .systemFont(ofSize: 16, weight: .medium)
-                }
-            result.append(NSAttributedString(string: text, attributes: [.font: headingFont]))
+            result.append(
+                NSAttributedString(
+                    string: text,
+                    attributes: [
+                        .font: editorSystemFont(
+                            weight: EditorHeadingFont.weight(level: level),
+                            size: EditorHeadingFont.size(level: level)
+                        )
+                    ]
+                )
+            )
         case .paragraph(_, let text):
             result.append(NSAttributedString(string: text, attributes: [.font: bodyFont]))
         case .checklist(_, let items):

@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import Testing
 
 @testable import Nikki
@@ -70,6 +70,22 @@ struct EditorMarkdownStylerTests {
         // 行全体は見出しの書体 (level 2 は 18pt)。
         let lineFont = try #require(attributes.lineAttributes[.font] as? EditorTextFont)
         #expect(lineFont.pointSize == 18)
+    }
+
+    @Test(
+        "見出しは、編集中の行と SwiftUI の表示のどちらでも、レベルごとの大きさ・太さになる",
+        arguments: [("# 今日", 1, 22, InkFontWeight.bold), ("## 今日", 2, 18, .bold), ("### 今日", 3, 16, .medium)]
+    )
+    func headingFontFollowsLevel(lineText: String, level: Int, size: CGFloat, weight: InkFontWeight) {
+        #expect(
+            editorLineAttributes(
+                lineText: lineText,
+                lineRange: NSRange(location: 0, length: (lineText as NSString).length),
+                bodyFontSize: 15,
+                revealsSyntax: true
+            ).lineAttributes[.font] as? EditorTextFont == editorFont(weight: weight, size: size)
+        )
+        #expect(EditorHeadingFont.font(level: level) == .ink(size, weight))
     }
 
     @Test("カーソルのある見出し行は記法をグレーで生のまま見せる")
@@ -164,9 +180,13 @@ struct EditorMarkdownStylerTests {
     func caretAfterTrailingNewlineDoesNotRevealPreviousLine() {
         // チェックリスト行の行末で Return した直後の状態。キャレットは最終の改行の後の空の行にあり、
         // 「- [ ] abc」の行は記法を隠したまま (チェックボックス表示) にする。
-        let text = "- [ ] abc\n" as NSString
-        let checklistLine = NSRange(location: 0, length: 10)
-        #expect(!editorLineRevealsSyntax(lineRange: checklistLine, selectedRange: NSRange(location: 10, length: 0), text: text))
+        #expect(
+            !editorLineRevealsSyntax(
+                lineRange: NSRange(location: 0, length: 10),
+                selectedRange: NSRange(location: 10, length: 0),
+                text: "- [ ] abc\n"
+            )
+        )
     }
 
     @Test("範囲選択は交差する行すべての記法を見せる")
@@ -214,11 +234,9 @@ struct EditorMarkdownStylerTests {
         )
         #expect(textStorage.string == markdown)
         // 見出し行の本文には見出しの書体 (level 1 は 22pt) が付く。
-        let headingFont = textStorage.attribute(.font, at: 2, effectiveRange: nil) as? EditorTextFont
-        #expect(headingFont?.pointSize == 22)
+        #expect((textStorage.attribute(.font, at: 2, effectiveRange: nil) as? EditorTextFont)?.pointSize == 22)
         // 見出しの記法 (カーソルの無い行) は透明になる。
-        let syntaxColor = textStorage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? EditorTextColor
-        #expect(syntaxColor == EditorTextColor.clear)
+        #expect(textStorage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? EditorTextColor == EditorTextColor.clear)
     }
 
     @Test("editorRestyle は IME 変換中の行に触れない")
@@ -236,11 +254,12 @@ struct EditorMarkdownStylerTests {
             markedRange: markedRange
         )
         // 変換中の行 (2行目) の属性は書き換えられない。
-        let markedColor = textStorage.attribute(.foregroundColor, at: markedRange.location, effectiveRange: nil) as? EditorTextColor
-        #expect(markedColor == EditorTextColor.red)
+        #expect(
+            textStorage.attribute(.foregroundColor, at: markedRange.location, effectiveRange: nil) as? EditorTextColor
+                == EditorTextColor.red
+        )
         // 変換中でない行 (見出し) には装飾が付く。
-        let headingFont = textStorage.attribute(.font, at: 2, effectiveRange: nil) as? EditorTextFont
-        #expect(headingFont?.pointSize == 22)
+        #expect((textStorage.attribute(.font, at: 2, effectiveRange: nil) as? EditorTextFont)?.pointSize == 22)
     }
 
     @Test("空のドキュメントでも editorRestyle は落ちない")
