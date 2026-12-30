@@ -30,7 +30,8 @@ func editorHTMLCards(text: NSString, selectedRange: NSRange) -> [EditorHTMLCard]
 /// img・details の行を、カードにせず HTML のまま見せるか。カーソルのある行のほか、段落の一部だけの行 (U+2028 で
 /// 区切られた行) と、垂直タブ・改ページの混ざる行も含む。行の高さは段落ごとにしか持たせられず、カードの場所を
 /// 空けられないため。また、パーサは垂直タブ・改ページでもブロックを分け、後ろの文字がカードに隠れるため。
-/// 同じ理由で、タグの外に文字のある行 (画像の後ろに文を続けた行) と、タグの閉じていない img の行も含む。
+/// 同じ理由で、タグと要約の外に文字のある行 (画像の後ろに文を続けた行や、details の中に本文を書いた行) と、
+/// 開始タグの閉じていない行も含む。
 /// - Parameter lineRange: 行末の改行を含む行の範囲。
 func editorHTMLLineRevealsSource(lineRange: NSRange, selectedRange: NSRange, text: NSString) -> Bool {
     editorLineRevealsSyntax(lineRange: lineRange, selectedRange: selectedRange, text: text)
