@@ -262,21 +262,29 @@ nonisolated extension Block {
         )
     }
 
-    /// img・details の行の、タグの外 (img のタグか details の閉じタグより後ろ) に空白以外の文字があるか。
-    /// img のタグが閉じていない行と、details の開始タグも閉じタグも閉じていない行 (引用符の閉じ忘れなど) は、
-    /// どこまでがタグかを決められないため、あるものとして true を返す。
-    /// 開始タグが閉じていて閉じタグの無い details の行は、複数の行に分けて書く普通の形のため false を返す。
+    /// img・details の行の、タグと要約の外に空白以外の文字があるか。details の中に書いた本文も、画面に見せるのは
+    /// 要約だけのため、あるものとして数える。
+    /// 開始タグが閉じていない行 (引用符の閉じ忘れなど) は、どこまでがタグかを決められないため true を返す。
+    /// details の属性値の中に要約か閉じタグがある行も、引用符の閉じ忘れと見分けられないため、そこから後ろを
+    /// タグの外として数える。
     static func hasTextOutsideTag(htmlLine: String) -> Bool {
-        if hasTag(name: "img", line: htmlLine) {
-            if let tagEnd = tagEnd(line: htmlLine, start: htmlLine.startIndex) {
-                return !htmlLine[tagEnd...].dropFirst().allSatisfy(\.isWhitespace)
-            }
+        guard let tagEnd = tagEnd(line: htmlLine, start: htmlLine.startIndex) else {
             return true
         }
-        if let closingTagRange = closingTagRange(name: "details", line: htmlLine, start: htmlLine.startIndex) {
-            return !htmlLine[closingTagRange.upperBound...].allSatisfy(\.isWhitespace)
+        if hasTag(name: "img", line: htmlLine) {
+            return !htmlLine[tagEnd...].dropFirst().allSatisfy(\.isWhitespace)
         }
-        return tagEnd(line: htmlLine, start: htmlLine.startIndex) == nil
+        let displayedOrTagRanges = [
+            detailsSummaryTagRanges(line: htmlLine).map { $0.opening.lowerBound..<$0.closing.upperBound },
+            closingTagRange(name: "details", line: htmlLine, start: htmlLine.startIndex),
+        ].compactMap { $0 }
+        var outsideRanges = RangeSet(
+            displayedOrTagRanges.map(\.lowerBound).reduce(htmlLine.index(after: tagEnd), min)..<htmlLine.endIndex
+        )
+        for range in displayedOrTagRanges {
+            outsideRanges.remove(contentsOf: range)
+        }
+        return !htmlLine[outsideRanges].allSatisfy(\.isWhitespace)
     }
 
     /// タグ名がちょうど name の開始タグで始まる行かどうか。<details-panel> や <img-card> のような
@@ -319,15 +327,20 @@ nonisolated extension Block {
         line.range(of: "</\(name)\\s*>", options: [.regularExpression, .caseInsensitive], range: start..<line.endIndex)
     }
 
-    /// summary の開始タグ (属性付きも許す) と閉じタグに挟まれた要約。summary タグが無ければ nil。
-    private static func detailsSummary(line: String) -> String? {
+    /// 要約を挟む summary の開始タグ (属性付きも許す) と閉じタグの範囲。どちらかのタグが無ければ nil。
+    private static func detailsSummaryTagRanges(line: String) -> (opening: Range<String.Index>, closing: Range<String.Index>)? {
         guard let summaryStart = line.range(of: "<summary"),
             let summaryTagEnd = tagEnd(line: line, start: summaryStart.upperBound),
             let summaryClose = closingTagRange(name: "summary", line: line, start: summaryTagEnd)
         else {
             return nil
         }
-        return String(line[line.index(after: summaryTagEnd)..<summaryClose.lowerBound])
+        return (summaryStart.lowerBound..<line.index(after: summaryTagEnd), summaryClose)
+    }
+
+    /// summary の開始タグと閉じタグに挟まれた要約。summary のタグがそろっていなければ nil。
+    private static func detailsSummary(line: String) -> String? {
+        detailsSummaryTagRanges(line: line).map { String(line[$0.opening.upperBound..<$0.closing.lowerBound]) }
     }
 
     /// details の開始タグ (最初の > まで) にある open 属性の範囲 (直前の空白を含む)。無ければ nil。

@@ -93,12 +93,18 @@ struct EditorHTMLCardTests {
     }
 
     @Test(
-        "タグの後ろに文を続けた行は、文が隠れないようカードにしない",
+        "要約のほかに文のある行は、文が隠れないようカードにしない",
         arguments: [
             "<img alt=\"a > b\">きれいだった", "<img alt=\"a\"><img alt=\"b\">", "<details><summary>メモ</summary></details> 朝",
             "<details><summary>メモ</summary></DETAILS> 朝", "<details><summary>メモ</summary></details > 朝", "<img alt=\"a>きれいだった",
             "<details title=\"a>きれいだった", "<details class=\"a><summary>メモ</summary></details> 朝",
             "<details class=\"a><summary>メモ</summary></details> 朝\">夜",
+            "<details open><summary>メモ</summary>診察の記録</details>", "<details><summary>メモ</summary>診察の記録</details>",
+            "<details><summary>メモ</summary><p>診察の記録</p></details>", "<details>前<summary>メモ</summary></details>",
+            "<details>診察の記録</details>", "<details>診察の記録", "<details><summary>メモ", "<details><summary>メモ</summary> 朝",
+            "<details><summary>メモ</summary></details-panel> 朝", "<details><SUMMARY>メモ</SUMMARY></details>",
+            "<details class=\"a><summary>メモ</summary>朝\">", "<details class=\"a></details> 朝\">",
+            "<details class=\"a><summary>メモ</summary></details>",
         ]
     )
     func lineWithTextOutsideTagIsNotCard(lineText: String) {
@@ -117,13 +123,14 @@ struct EditorHTMLCardTests {
     }
 
     @Test(
-        "後ろに文の無い details の行と、閉じタグの無い details の行は、カードにする",
+        "要約のほかに文の無い details の行は、閉じタグや要約が無くてもカードにする",
         arguments: [
             "<details><summary>メモ</summary></DETAILS>", "<details><summary>メモ</summary></details > ",
-            "<details><summary>メモ</summary>", "<details><summary>メモ</summary></details-panel> 朝",
+            "<details><summary>メモ</summary>", "<details> <summary>メモ</summary> </details>", "<details>", "<details></details>",
+            "<details </details>",
         ]
     )
-    func detailsWithoutTextAfterClosingTagIsCard(lineText: String) {
+    func detailsWithoutTextOutsideSummaryIsCard(lineText: String) {
         let text = lineText + "\n夜"
         #expect(
             editorHTMLCards(
